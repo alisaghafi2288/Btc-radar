@@ -58,6 +58,42 @@ double rsi(List<double> x, int n) {
   return 100 - (100 / (1 + rs));
 }
 
+class StochRsiData {
+  final List<double> k;
+  final List<double> d;
+  StochRsiData(this.k, this.d);
+}
+
+StochRsiData stochasticRsi(List<double> prices) {
+  const period = 14;
+  if (prices.length < 35) return StochRsiData([], []);
+  final rsis = <double>[];
+  for (int i = period; i < prices.length; i++) {
+    double gains = 0, losses = 0;
+    for (int j = i - period + 1; j <= i; j++) {
+      final delta = prices[j] - prices[j - 1];
+      if (delta > 0) { gains += delta; } else { losses -= delta; }
+    }
+    final gain = gains / period, loss = losses / period;
+    rsis.add(gain == 0 && loss == 0 ? 50 : loss == 0 ? 100 : 100 - 100 / (1 + gain / loss));
+  }
+  final raw = <double>[];
+  for (int i = period - 1; i < rsis.length; i++) {
+    final w = rsis.sublist(i - period + 1, i + 1);
+    final low = w.reduce(math.min), high = w.reduce(math.max);
+    raw.add(high == low ? 50 : (rsis[i] - low) / (high - low) * 100);
+  }
+  final k = <double>[];
+  for (int i = 2; i < raw.length; i++) {
+    k.add(raw.sublist(i - 2, i + 1).reduce((a,b) => a+b) / 3);
+  }
+  final d = <double>[];
+  for (int i = 2; i < k.length; i++) {
+    d.add(k.sublist(i - 2, i + 1).reduce((a,b) => a+b) / 3);
+  }
+  return StochRsiData(k.sublist(k.length - d.length), d);
+}
+
 // MACD: returns (macd line, signal line, histogram) for the latest point
 class Macd {
   final double macd, signal, hist;
@@ -170,6 +206,20 @@ class Api {
     }
   }
 
+  Future<List<double>> loadCloses(String interval) async {
+    final response = await _get('/klines', {
+      'symbol': 'BTCUSDT', 'interval': interval, 'limit': '300',
+    });
+    if (response.statusCode != 200) {
+      throw Exception('Stoch RSI data error: HTTP ${response.statusCode}');
+    }
+    final candles = jsonDecode(response.body) as List;
+    return candles.map((c) {
+      final value = c[4];
+      return value is num ? value.toDouble() : double.parse(value.toString());
+    }).toList();
+  }
+
   Future<Market> load() async {
     final results = await Future.wait([
       _get('/ticker/24hr', {'symbol': 'BTCUSDT'}),
@@ -222,6 +272,10 @@ class _HomeState extends State<Home> {
   Market? m;
   bool loading = true;
   String? error;
+  String? stochError;
+  List<double> stochPrices = [];
+  String selectedInterval = '4h';
+  bool stochLoading = false;
 
   @override
   void initState() {
@@ -233,9 +287,18 @@ class _HomeState extends State<Home> {
     setState(() => loading = true);
     try {
       final x = await api.load();
+      List<double> indicatorPrices = [];
+      String? indicatorError;
+      try {
+        indicatorPrices = await api.loadCloses(selectedInterval);
+      } catch (e) {
+        indicatorError = e.toString().replaceFirst('Exception: ', '');
+      }
       if (!mounted) return;
       setState(() {
         m = x;
+        stochPrices = indicatorPrices;
+        stochError = indicatorError;
         loading = false;
         error = null;
       });
@@ -292,6 +355,97 @@ class _HomeState extends State<Home> {
               )
             ],
           )))
+    ]));
+  }
+
+  Future<void> changeStochInterval(String interval) async {
+    setState(() {
+      selectedInterval = interval;
+      stochLoading = true;
+      stochError = null;
+    });
+    try {
+      final prices = await api.loadCloses(interval);
+      if (!mounted) return;
+      setState(() { stochPrices = prices; stochLoading = false; });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        stochLoading = false;
+        stochError = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Widget stochPanel() {
+    final data = stochasticRsi(stochPrices);
+    final hasData = data.k.isNotEmpty && data.d.isNotEmpty;
+    final k = hasData ? data.k.last : 0.0;
+    final d = hasData ? data.d.last : 0.0;
+    return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        const Text('STOCH RSI (14, 14, 3, 3)',
+            style: TextStyle(letterSpacing: 1.1, fontSize: 12, fontWeight: FontWeight.bold)),
+        DropdownButton<String>(
+          value: selectedInterval,
+          dropdownColor: const Color(0xff171d27),
+          underline: const SizedBox.shrink(),
+          items: const [
+            DropdownMenuItem(value: '15m', child: Text('15m')),
+            DropdownMenuItem(value: '1h', child: Text('1H')),
+            DropdownMenuItem(value: '4h', child: Text('4H')),
+            DropdownMenuItem(value: '1d', child: Text('1D')),
+          ],
+          onChanged: stochLoading ? null : (v) { if (v != null) changeStochInterval(v); },
+        ),
+      ]),
+      Row(children: [
+        const Text('K ', style: TextStyle(color: Color(0xff42d9f5), fontWeight: FontWeight.bold)),
+        Text(hasData ? k.toStringAsFixed(1) : '--'),
+        const SizedBox(width: 18),
+        const Text('D ', style: TextStyle(color: Color(0xffffb454), fontWeight: FontWeight.bold)),
+        Text(hasData ? d.toStringAsFixed(1) : '--'),
+        const Spacer(),
+        if (stochLoading) const SizedBox(width: 15, height: 15,
+            child: CircularProgressIndicator(strokeWidth: 2)),
+      ]),
+      const SizedBox(height: 12),
+      if (stochError != null)
+        Text(stochError!, style: const TextStyle(color: Colors.redAccent, fontSize: 12))
+      else if (!hasData)
+        const SizedBox(height: 120, child: Center(child: Text('Waiting for Stoch RSI data...')))
+      else
+        SizedBox(height: 155, child: LineChart(LineChartData(
+          minY: 0, maxY: 100, minX: 0, maxX: (data.k.length - 1).toDouble(),
+          gridData: const FlGridData(show: false),
+          titlesData: const FlTitlesData(show: false),
+          borderData: FlBorderData(show: false),
+          extraLinesData: ExtraLinesData(horizontalLines: [
+            HorizontalLine(y: 20, color: Colors.white38, strokeWidth: 1, dashArray: [5, 4]),
+            HorizontalLine(y: 80, color: Colors.white38, strokeWidth: 1, dashArray: [5, 4]),
+            HorizontalLine(y: 50, color: Colors.white12, strokeWidth: 1),
+          ]),
+          lineBarsData: [
+            LineChartBarData(
+              spots: [for (int i=0; i<data.k.length; i++) FlSpot(i.toDouble(), data.k[i])],
+              isCurved: true, dotData: const FlDotData(show: false),
+              barWidth: 2, color: const Color(0xff42d9f5)),
+            LineChartBarData(
+              spots: [for (int i=0; i<data.d.length; i++) FlSpot(i.toDouble(), data.d[i])],
+              isCurved: true, dotData: const FlDotData(show: false),
+              barWidth: 2, color: const Color(0xffffb454)),
+          ],
+        ))),
+      const SizedBox(height: 8),
+      const Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Text('0', style: TextStyle(color: Colors.white38, fontSize: 10)),
+        Text('20  Oversold', style: TextStyle(color: Colors.white54, fontSize: 10)),
+        Text('80  Overbought', style: TextStyle(color: Colors.white54, fontSize: 10)),
+        Text('100', style: TextStyle(color: Colors.white38, fontSize: 10)),
+      ]),
+      const SizedBox(height: 5),
+      const Text('K = cyan  •  D = orange  •  Levels: 20 / 80',
+          style: TextStyle(color: Colors.white54, fontSize: 10)),
     ]));
   }
 
@@ -388,6 +542,8 @@ class _HomeState extends State<Home> {
               ],
               const SizedBox(height: 12),
               chart(m!.prices),
+              const SizedBox(height: 12),
+              stochPanel(),
               const SizedBox(height: 12),
               card(const Text(
                   'SIGNAL RULES\n\n'
