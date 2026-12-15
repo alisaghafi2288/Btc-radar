@@ -192,12 +192,17 @@ class Api {
       throw Exception('Binance returned no daily candle data.');
     }
 
-    final prices = candles.map((c) => (c[4] as num).toDouble()).toList();
-    final volumes = candles.map((c) => (c[5] as num).toDouble()).toList();
+    double parseNumber(dynamic value) {
+      if (value is num) return value.toDouble();
+      return double.parse(value.toString());
+    }
+
+    final prices = candles.map((c) => parseNumber(c[4])).toList();
+    final volumes = candles.map((c) => parseNumber(c[5])).toList();
 
     return Market(
-      (ticker['lastPrice'] as num).toDouble(),
-      (ticker['priceChangePercent'] as num).toDouble(),
+      parseNumber(ticker['lastPrice']),
+      parseNumber(ticker['priceChangePercent']),
       prices,
       volumes,
     );
