@@ -33,7 +33,7 @@ class Market {
 // ---------- Technical indicators ----------
 
 double sma(List<double> x, int n) {
-  n = math.min(n, x.length);
+  n = math.min(n, x.length).toInt();
   return x.sublist(x.length - n).reduce((a, b) => a + b) / n;
 }
 
@@ -122,18 +122,18 @@ ScoreBreakdown radarScore(List<double> x, List<double> v) {
   final bbPos = bollingerPosition(x, 20);
 
   double base = 50;
-  final trendComp = (-(p / s200 - 1) * 55).clamp(-22, 22) + (-(p / s50 - 1) * 18).clamp(-10, 10);
-  final rsiComp = ((50 - rr) * .42).clamp(-15, 15);
-  final ddComp = ((-dd - .15) * 22).clamp(-8, 10);
+  final trendComp = ( (-(p / s200 - 1) * 55).clamp(-22, 22) + (-(p / s50 - 1) * 18).clamp(-10, 10) ).toDouble();
+  final rsiComp = ((50 - rr) * .42).clamp(-15, 15).toDouble();
+  final ddComp = ((-dd - .15) * 22).clamp(-8, 10).toDouble();
   // MACD: negative histogram (bearish momentum) pushes score down (buy side), positive pushes up
-  final macdComp = (-(m.hist / (p * 0.01)) * 6).clamp(-8.0, 8.0);
+  final macdComp = (-(m.hist / (p * 0.01)) * 6).clamp(-8.0, 8.0).toDouble();
   // Volume trend: rising volume on the move amplifies whichever direction we're leaning
-  final volComp = ((volT - 1) * 10).clamp(-6.0, 6.0);
+  final volComp = ((volT - 1) * 10).clamp(-6.0, 6.0).toDouble();
   // Bollinger: near lower band pulls score down (buy zone), near upper band pushes up
-  final bbComp = ((bbPos - 0.5) * 20).clamp(-10.0, 10.0);
+  final bbComp = ((bbPos - 0.5) * 20).clamp(-10.0, 10.0).toDouble();
 
   double s = base + trendComp + rsiComp + ddComp + macdComp + volComp + bbComp;
-  s = s.clamp(0, 100);
+  s = s.clamp(0, 100).toDouble();
   return ScoreBreakdown(s, trendComp, rsiComp, ddComp, macdComp, volComp, bbComp);
 }
 
@@ -277,8 +277,8 @@ class _HomeState extends State<Home> {
       ]));
 
   Widget chart(List<double> x) {
-    final n = math.min(180, x.length), p = x.sublist(x.length - n);
-    final lo = p.reduce(math.min), hi = p.reduce(math.max), span = math.max(1, hi - lo);
+    final n = math.min(180, x.length).toInt(), p = x.sublist(x.length - n);
+    final lo = p.reduce(math.min), hi = p.reduce(math.max), span = math.max(1.0, hi - lo).toDouble();
     return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Text('180-DAY PRICE', style: TextStyle(letterSpacing: 1.5, fontSize: 12)),
       const SizedBox(height: 14),
