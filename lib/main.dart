@@ -157,63 +157,50 @@ String action(int s) {
 // ---------- API ----------
 
 class Api {
-  static const b = 'https://api.coingecko.com/api/v3';
-  // Paste your free CoinGecko Demo API key between the quotes below.
-  static const apiKey = 'YOUR_API_KEY_HERE';
+  // Binance public market endpoints; no API key is required.
+  static const base = 'https://api.binance.com/api/v3';
 
-  Uri _u(String path, Map<String, String> params) {
-    final all = {...params, if (apiKey.isNotEmpty && apiKey != 'YOUR_API_KEY_HERE') 'x_cg_demo_api_key': apiKey};
-    return Uri.parse('$b$path').replace(queryParameters: all);
+  Future<http.Response> _get(String path, Map<String, String> params) async {
+    final uri = Uri.parse('$base$path').replace(queryParameters: params);
+    try {
+      return await http.get(uri, headers: const {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 20));
+    } catch (e) {
+      throw Exception('Network connection failed: $e');
+    }
   }
 
   Future<Market> load() async {
-    Future<http.Response> tryGet(Uri uri, {int retries = 2}) async {
-      http.Response? last;
-      for (int attempt = 0; attempt <= retries; attempt++) {
-        try {
-          final resp = await http.get(uri).timeout(const Duration(seconds: 15));
-          if (resp.statusCode == 200) return resp;
-          last = resp;
-          if (resp.statusCode == 429) {
-            await Future.delayed(Duration(seconds: 2 * (attempt + 1)));
-            continue;
-          }
-          break;
-        } catch (_) {
-          await Future.delayed(Duration(seconds: 1 + attempt));
-        }
+    final results = await Future.wait([
+      _get('/ticker/24hr', {'symbol': 'BTCUSDT'}),
+      _get('/klines', {
+        'symbol': 'BTCUSDT',
+        'interval': '1d',
+        'limit': '730',
+      }),
+    ]);
+
+    for (final response in results) {
+      if (response.statusCode != 200) {
+        throw Exception('Binance API error: HTTP ${response.statusCode}. Please check connection or try again later.');
       }
-      return last ?? http.Response('', 0);
     }
 
-    final priceUri = _u('/simple/price', {
-      'ids': 'bitcoin',
-      'vs_currencies': 'usd',
-      'include_24hr_change': 'true',
-    });
-    final chartUri = _u('/coins/bitcoin/market_chart', {
-      'vs_currency': 'usd',
-      'days': '730',
-      'interval': 'daily',
-    });
-
-    final r = await Future.wait([tryGet(priceUri), tryGet(chartUri)]);
-
-    if (r.any((z) => z.statusCode != 200)) {
-      final codes = r.map((z) => z.statusCode).toList();
-      if (codes.contains(429)) {
-        throw Exception('Rate limited by CoinGecko. Please wait a minute and retry, or add your free API key.');
-      }
-      throw Exception('API error (codes: $codes). Check internet connection.');
+    final ticker = jsonDecode(results[0].body) as Map<String, dynamic>;
+    final candles = jsonDecode(results[1].body) as List;
+    if (candles.isEmpty) {
+      throw Exception('Binance returned no daily candle data.');
     }
 
-    final a = jsonDecode(r[0].body)['bitcoin'];
-    final raw = jsonDecode(r[1].body)['prices'] as List;
-    final volRaw = jsonDecode(r[1].body)['total_volumes'] as List;
-    final p = raw.map((z) => (z[1] as num).toDouble()).toList();
-    final v = volRaw.map((z) => (z[1] as num).toDouble()).toList();
-    return Market((a['usd'] as num).toDouble(),
-        (a['usd_24h_change'] as num).toDouble(), p, v);
+    final prices = candles.map((c) => (c[4] as num).toDouble()).toList();
+    final volumes = candles.map((c) => (c[5] as num).toDouble()).toList();
+
+    return Market(
+      (ticker['lastPrice'] as num).toDouble(),
+      (ticker['priceChangePercent'] as num).toDouble(),
+      prices,
+      volumes,
+    );
   }
 }
 
