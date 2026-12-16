@@ -25,6 +25,20 @@ jobs:
       - name: Create Android project
         run: flutter create . --platforms android
 
+      - name: Set Android app display name
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          s, count = re.subn(r'android:label="[^"]*"', 'android:label="BTC Radar by Ali Saghafi"', s, count=1)
+          if count == 0:
+              s = s.replace("<application", '<application android:label="BTC Radar by Ali Saghafi"', 1)
+          p.write_text(s)
+          print("Android app name set to BTC Radar by Ali Saghafi")
+          PY
+
       - name: Add Android internet permission
         run: |
           python3 - <<'PY'
