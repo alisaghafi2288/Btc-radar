@@ -59,7 +59,7 @@ double rsi(List<double> x, int n) {
   return 100 - (100 / (1 + rs));
 }
 
-// Wilder-style rolling RSI values aligned to the source candle indexes.
+// Rolling simple-average RSI values aligned to the source candle indexes.
 List<double?> rsiSeries(List<double> prices, int period) {
   final out = List<double?>.filled(prices.length, null);
   if (prices.length <= period) return out;
@@ -791,7 +791,6 @@ class _HomeState extends State<Home> {
               cciPanel(),
               const SizedBox(height: 12),
               divergencePanel(),
-              const SizedBox(height: 12),
               const SizedBox(height: 12),
               card(const Text(
                   'SIGNAL RULES\n\n'
