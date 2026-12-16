@@ -786,11 +786,12 @@ class _HomeState extends State<Home> {
               const SizedBox(height: 12),
               stochPanel(),
               const SizedBox(height: 12),
-              cciPanel(),              rsi4Panel(),
+              rsi4Panel(),
               const SizedBox(height: 12),
               cciPanel(),
               const SizedBox(height: 12),
               divergencePanel(),
+              const SizedBox(height: 12),
               const SizedBox(height: 12),
               card(const Text(
                   'SIGNAL RULES\n\n'
