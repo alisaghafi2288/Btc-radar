@@ -7,7 +7,7 @@ Standalone Flutter Bitcoin radar app using public Binance market data (no API ke
 - 50-day and 200-day SMA trend
 - RSI (14), MACD, volume trend, Bollinger Band position and drawdown
 - Stochastic RSI (14, 14, 3, 3), with thinner K and D lines
-- CCI (20) chart with +100 / 0 / -100 reference levels
+- CCI (20) chart using daily typical price (high + low + close) / 3, with +100 / 0 / -100 reference levels
 - Daily (1D) is the default timeframe for the charts and indicators; the Stochastic RSI timeframe can still be changed manually.
 
 ## Build APK
