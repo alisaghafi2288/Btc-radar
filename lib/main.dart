@@ -446,6 +446,23 @@ class _HomeState extends State<Home> {
   List<double> stochPrices = [];
   String selectedInterval = '1d';
   bool stochLoading = false;
+  final TransformationController _priceChartTransform = TransformationController();
+
+  void _zoomPriceChart(double factor) {
+    final current = _priceChartTransform.value.getMaxScaleOnAxis();
+    final next = (current * factor).clamp(1.0, 5.0).toDouble();
+    _priceChartTransform.value = Matrix4.identity()..scale(next);
+  }
+
+  void _resetPriceChartZoom() {
+    _priceChartTransform.value = Matrix4.identity();
+  }
+
+  @override
+  void dispose() {
+    _priceChartTransform.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -534,10 +551,31 @@ class _HomeState extends State<Home> {
     return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Text('BTC PRICE — LAST 31 DAYS',
           style: TextStyle(letterSpacing: 1.2, fontSize: 12)),
-      const SizedBox(height: 14),
+      const SizedBox(height: 8),
+      Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+        IconButton(
+          tooltip: 'Zoom in',
+          visualDensity: VisualDensity.compact,
+          onPressed: () => _zoomPriceChart(1.25),
+          icon: const Icon(Icons.add_circle_outline),
+        ),
+        IconButton(
+          tooltip: 'Zoom out',
+          visualDensity: VisualDensity.compact,
+          onPressed: () => _zoomPriceChart(0.8),
+          icon: const Icon(Icons.remove_circle_outline),
+        ),
+        IconButton(
+          tooltip: 'Reset zoom',
+          visualDensity: VisualDensity.compact,
+          onPressed: _resetPriceChartZoom,
+          icon: const Icon(Icons.fit_screen),
+        ),
+      ]),
       LayoutBuilder(builder: (context, constraints) => SizedBox(
         height: 210,
         child: InteractiveViewer(
+          transformationController: _priceChartTransform,
           minScale: 1,
           maxScale: 5,
           panEnabled: true,
@@ -547,6 +585,7 @@ class _HomeState extends State<Home> {
             width: constraints.maxWidth,
             height: 210,
             child: LineChart(LineChartData(
+              lineTouchData: const LineTouchData(enabled: false),
               minX: 0,
               maxX: math.max(1, p.length - 1).toDouble(),
               minY: lo - span * .05,
