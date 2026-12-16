@@ -280,6 +280,155 @@ class Api {
   }
 }
 
+
+
+// ---------- Daily divergence detection ----------
+// All divergence calculations use DAILY candles only.
+class DivergenceSignal {
+  final String indicator, code, description;
+  final int firstIndex, secondIndex;
+  final bool bearish;
+  DivergenceSignal(this.indicator, this.code, this.description,
+      this.firstIndex, this.secondIndex, this.bearish);
+}
+
+List<double?> rsiAligned(List<double> prices, [int period = 4]) {
+  final out = List<double?>.filled(prices.length, null);
+  for (int i = period; i < prices.length; i++) {
+    double gains = 0, losses = 0;
+    for (int j = i - period + 1; j <= i; j++) {
+      final delta = prices[j] - prices[j - 1];
+      if (delta > 0) { gains += delta; } else { losses -= delta; }
+    }
+    final gain = gains / period, loss = losses / period;
+    out[i] = loss == 0 ? 100 : 100 - 100 / (1 + gain / loss);
+  }
+  return out;
+}
+
+List<double?> cciAligned(Market market) {
+  final typical = <double>[
+    for (int i = 0; i < market.prices.length; i++)
+      (market.highs[i] + market.lows[i] + market.prices[i]) / 3,
+  ];
+  final raw = cciSeries(typical, 20);
+  final out = List<double?>.filled(typical.length, null);
+  for (int i = 0; i < raw.length; i++) {
+    out[i + 19] = raw[i];
+  }
+  return out;
+}
+
+List<double?> stochKAligned(List<double> prices) {
+  final data = stochasticRsi(prices);
+  final out = List<double?>.filled(prices.length, null);
+  // RSI(14), Stoch window(14), K smoothing(3), D smoothing(3).
+  // The existing Stoch RSI output aligns its first K value to candle 31.
+  for (int i = 0; i < data.k.length; i++) {
+    final index = i + 31;
+    if (index < out.length) out[index] = data.k[i];
+  }
+  return out;
+}
+
+List<int> _pricePivots(List<double> values, bool highs) {
+  const radius = 2;
+  final out = <int>[];
+  for (int i = radius; i < values.length - radius; i++) {
+    bool pivot = true;
+    for (int j = i - radius; j <= i + radius; j++) {
+      if (j == i) continue;
+      if (highs ? values[i] <= values[j] : values[i] >= values[j]) {
+        pivot = false;
+        break;
+      }
+    }
+    if (pivot) out.add(i);
+  }
+  return out;
+}
+
+int? _nearestOscillatorPivot(List<double?> values, int around, bool highs) {
+  int? best;
+  double? bestDistance;
+  for (int i = math.max(2, around - 3); i <= math.min(values.length - 3, around + 3); i++) {
+    final v = values[i];
+    if (v == null) continue;
+    bool pivot = true;
+    for (int j = i - 2; j <= i + 2; j++) {
+      if (j == i) continue;
+      final other = values[j];
+      if (other == null || (highs ? v <= other : v >= other)) {
+        pivot = false;
+        break;
+      }
+    }
+    final distance = (i - around).abs().toDouble();
+    if (pivot && (bestDistance == null || distance < bestDistance)) {
+      best = i;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+DivergenceSignal? _detectOne(String name, List<double> prices,
+    List<double?> oscillator, bool highs) {
+  final pivots = _pricePivots(prices, highs);
+  if (pivots.length < 2) return null;
+  // Search backwards for the latest pair with valid, nearby oscillator pivots.
+  for (int p = pivots.length - 1; p > 0; p--) {
+    final second = pivots[p];
+    for (int q = p - 1; q >= 0; q--) {
+      final first = pivots[q];
+      if (second - first < 5) continue;
+      if (second - first > 90) break;
+      final oi1 = _nearestOscillatorPivot(oscillator, first, highs);
+      final oi2 = _nearestOscillatorPivot(oscillator, second, highs);
+      if (oi1 == null || oi2 == null || oi2 <= oi1) continue;
+      final a = oscillator[oi1]!, b = oscillator[oi2]!;
+      final priceA = prices[first], priceB = prices[second];
+      if (highs) {
+        if (priceB < priceA && b > a) {
+          return DivergenceSignal(name, 'HD−', 'Hidden bearish divergence',
+              first, second, true);
+        }
+        if (priceB > priceA && b < a) {
+          return DivergenceSignal(name, 'RD−', 'Regular bearish divergence',
+              first, second, true);
+        }
+      } else {
+        if (priceB > priceA && b < a) {
+          return DivergenceSignal(name, 'HD+', 'Hidden bullish divergence',
+              first, second, false);
+        }
+        if (priceB < priceA && b > a) {
+          return DivergenceSignal(name, 'RD+', 'Regular bullish divergence',
+              first, second, false);
+        }
+      }
+    }
+  }
+  return null;
+}
+
+List<DivergenceSignal> dailyDivergences(Market market) {
+  final prices = market.prices;
+  final signals = <DivergenceSignal>[];
+  final indicators = <String, List<double?>>{
+    'RSI (4)': rsiAligned(prices, 4),
+    'CCI (20)': cciAligned(market),
+    'Stoch RSI K': stochKAligned(prices),
+  };
+  for (final entry in indicators.entries) {
+    final bearish = _detectOne(entry.key, prices, entry.value, true);
+    final bullish = _detectOne(entry.key, prices, entry.value, false);
+    if (bearish != null) signals.add(bearish);
+    if (bullish != null) signals.add(bullish);
+  }
+  return signals;
+}
+
 // ---------- UI ----------
 
 class Home extends StatefulWidget {
@@ -353,29 +502,62 @@ class _HomeState extends State<Home> {
       ]));
 
   Widget chart(List<double> x) {
-    final n = math.min(180, x.length).toInt(), p = x.sublist(x.length - n);
-    final lo = p.reduce(math.min), hi = p.reduce(math.max), span = math.max(1.0, hi - lo).toDouble();
+    final n = math.min(180, x.length).toInt();
+    final offset = x.length - n;
+    final p = x.sublist(offset);
+    final lo = p.reduce(math.min), hi = p.reduce(math.max);
+    final span = math.max(1.0, hi - lo).toDouble();
+    final signals = m == null ? <DivergenceSignal>[] : dailyDivergences(m!);
+    final markerBars = <LineChartBarData>[];
+    for (final signal in signals) {
+      final color = signal.bearish ? Colors.redAccent : Colors.greenAccent;
+      final points = [signal.firstIndex, signal.secondIndex]
+          .where((i) => i >= offset)
+          .map((i) => FlSpot((i - offset).toDouble(), x[i]))
+          .toList();
+      if (points.isNotEmpty) {
+        markerBars.add(LineChartBarData(
+          spots: points,
+          isCurved: false,
+          barWidth: 0,
+          color: color,
+          dotData: FlDotData(
+            show: true,
+            getDotPainter: (spot, percent, bar, index) =>
+                FlDotCirclePainter(radius: 5, color: color,
+                    strokeWidth: 1.5, strokeColor: Colors.white),
+          ),
+        ));
+      }
+    }
     return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('180-DAY PRICE', style: TextStyle(letterSpacing: 1.5, fontSize: 12)),
+      const Text('180-DAY PRICE — DAILY DIVERGENCE MARKERS',
+          style: TextStyle(letterSpacing: 1.2, fontSize: 12)),
       const SizedBox(height: 14),
       SizedBox(
-          height: 180,
-          child: LineChart(LineChartData(
-            minY: lo - span * .05,
-            maxY: hi + span * .05,
-            gridData: const FlGridData(show: false),
-            titlesData: const FlTitlesData(show: false),
-            borderData: FlBorderData(show: false),
-            lineBarsData: [
-              LineChartBarData(
-                spots: [for (int i = 0; i < p.length; i++) FlSpot(i.toDouble(), p[i])],
-                isCurved: true,
-                dotData: const FlDotData(show: false),
-                barWidth: 2.5,
-                color: const Color(0xfff2a900),
-              )
-            ],
-          )))
+        height: 190,
+        child: LineChart(LineChartData(
+          minY: lo - span * .05,
+          maxY: hi + span * .05,
+          gridData: const FlGridData(show: false),
+          titlesData: const FlTitlesData(show: false),
+          borderData: FlBorderData(show: false),
+          lineBarsData: [
+            LineChartBarData(
+              spots: [for (int i = 0; i < p.length; i++)
+                FlSpot(i.toDouble(), p[i])],
+              isCurved: true,
+              dotData: const FlDotData(show: false),
+              barWidth: 2.5,
+              color: const Color(0xfff2a900),
+            ),
+            ...markerBars,
+          ],
+        )),
+      ),
+      const SizedBox(height: 8),
+      const Text('Red dots = bearish divergence  •  Green dots = bullish divergence',
+          style: TextStyle(color: Colors.white54, fontSize: 10)),
     ]));
   }
 
@@ -528,6 +710,35 @@ class _HomeState extends State<Home> {
     ]));
   }
 
+
+  Widget divergencePanel() {
+    final signals = m == null ? <DivergenceSignal>[] : dailyDivergences(m!);
+    final names = ['RSI (4)', 'CCI (20)', 'Stoch RSI K'];
+    return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('DIVERGENCE DETECTOR — DAILY',
+          style: TextStyle(letterSpacing: 1.2, fontSize: 12, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 10),
+      for (final name in names) ...[
+        Builder(builder: (context) {
+          final found = signals.where((s) => s.indicator == name).toList();
+          final label = found.isEmpty ? 'None' : found.map((s) => s.code).join(' / ');
+          final color = found.isEmpty ? Colors.white54 :
+              found.any((s) => s.bearish) ? Colors.redAccent : Colors.greenAccent;
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Text(name, style: const TextStyle(color: Colors.white70)),
+              Text(label, style: TextStyle(fontWeight: FontWeight.bold, color: color)),
+            ]),
+          );
+        }),
+      ],
+      const SizedBox(height: 6),
+      const Text('Markers identify both daily price pivots used by each detected divergence.',
+          style: TextStyle(color: Colors.white38, fontSize: 10)),
+    ]));
+  }
+
   Widget factorRow(String label, double value) {
     final positive = value >= 0;
     final color = positive ? Colors.redAccent : Colors.greenAccent;
@@ -621,6 +832,8 @@ class _HomeState extends State<Home> {
               ],
               const SizedBox(height: 12),
               chart(m!.prices),
+              const SizedBox(height: 12),
+              divergencePanel(),
               const SizedBox(height: 12),
               stochPanel(),
               const SizedBox(height: 12),
