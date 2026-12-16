@@ -502,7 +502,8 @@ class _HomeState extends State<Home> {
       ]));
 
   Widget chart(List<double> x) {
-    final n = math.min(180, x.length).toInt();
+    // Start focused on the latest 90 daily candles; pinch to zoom and drag to inspect history.
+    final n = math.min(90, x.length).toInt();
     final offset = x.length - n;
     final p = x.sublist(offset);
     final lo = p.reduce(math.min), hi = p.reduce(math.max);
@@ -531,32 +532,93 @@ class _HomeState extends State<Home> {
       }
     }
     return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('180-DAY PRICE — DAILY DIVERGENCE MARKERS',
+      const Text('DAILY BTC PRICE — DIVERGENCE MARKERS',
           style: TextStyle(letterSpacing: 1.2, fontSize: 12)),
       const SizedBox(height: 14),
-      SizedBox(
-        height: 190,
-        child: LineChart(LineChartData(
-          minY: lo - span * .05,
-          maxY: hi + span * .05,
-          gridData: const FlGridData(show: false),
-          titlesData: const FlTitlesData(show: false),
-          borderData: FlBorderData(show: false),
-          lineBarsData: [
-            LineChartBarData(
-              spots: [for (int i = 0; i < p.length; i++)
-                FlSpot(i.toDouble(), p[i])],
-              isCurved: true,
-              dotData: const FlDotData(show: false),
-              barWidth: 2.5,
-              color: const Color(0xfff2a900),
-            ),
-            ...markerBars,
-          ],
-        )),
-      ),
+      LayoutBuilder(builder: (context, constraints) => SizedBox(
+        height: 210,
+        child: InteractiveViewer(
+          minScale: 1,
+          maxScale: 5,
+          panEnabled: true,
+          scaleEnabled: true,
+          constrained: true,
+          child: SizedBox(
+            width: constraints.maxWidth,
+            height: 210,
+            child: LineChart(LineChartData(
+              minX: 0,
+              maxX: math.max(1, p.length - 1).toDouble(),
+              minY: lo - span * .05,
+              maxY: hi + span * .05,
+              gridData: const FlGridData(show: false),
+              titlesData: const FlTitlesData(show: false),
+              borderData: FlBorderData(show: false),
+              lineBarsData: [
+                LineChartBarData(
+                  spots: [for (int i = 0; i < p.length; i++)
+                    FlSpot(i.toDouble(), p[i])],
+                  isCurved: true,
+                  dotData: const FlDotData(show: false),
+                  barWidth: 2.5,
+                  color: const Color(0xfff2a900),
+                ),
+                ...markerBars,
+              ],
+            )),
+          ),
+        ),
+      )),
       const SizedBox(height: 8),
       const Text('Red dots = bearish divergence  •  Green dots = bullish divergence',
+          style: TextStyle(color: Colors.white54, fontSize: 10)),
+    ]));
+  }
+
+  Widget rsiPanel() {
+    if (m == null || m!.prices.length < 5) return const SizedBox.shrink();
+    final values = rsiAligned(m!.prices, 4);
+    final start = math.max(0, values.length - 90).toInt();
+    final visible = values.sublist(start);
+    final spots = <FlSpot>[
+      for (int i = 0; i < visible.length; i++)
+        if (visible[i] != null) FlSpot(i.toDouble(), visible[i]!),
+    ];
+    final current = visible.isNotEmpty ? visible.last : null;
+    return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('RSI (4) — DAILY',
+          style: TextStyle(letterSpacing: 1.1, fontSize: 12, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
+      Text('Current RSI (4): ${current?.toStringAsFixed(1) ?? '--'}',
+          style: const TextStyle(fontWeight: FontWeight.bold)),
+      const SizedBox(height: 10),
+      SizedBox(height: 155, child: LineChart(LineChartData(
+        minX: 0,
+        maxX: math.max(1, visible.length - 1).toDouble(),
+        minY: 0,
+        maxY: 100,
+        gridData: const FlGridData(show: false),
+        titlesData: const FlTitlesData(show: false),
+        borderData: FlBorderData(show: false),
+        extraLinesData: ExtraLinesData(horizontalLines: [
+          HorizontalLine(y: 30, color: Colors.greenAccent.withValues(alpha: .7),
+              strokeWidth: 1, dashArray: [5, 4]),
+          HorizontalLine(y: 70, color: Colors.redAccent.withValues(alpha: .7),
+              strokeWidth: 1, dashArray: [5, 4]),
+          HorizontalLine(y: 50, color: Colors.white24, strokeWidth: 1),
+        ]),
+        lineBarsData: [
+          LineChartBarData(
+            spots: spots,
+            isCurved: true,
+            dotData: const FlDotData(show: false),
+            barWidth: 1.8,
+            color: const Color(0xff42d9f5),
+          ),
+        ],
+      ))),
+      const SizedBox(height: 6),
+      const Text('RSI(4) line • 30 oversold • 70 overbought • Latest 90 daily candles',
           style: TextStyle(color: Colors.white54, fontSize: 10)),
     ]));
   }
@@ -834,6 +896,8 @@ class _HomeState extends State<Home> {
               chart(m!.prices),
               const SizedBox(height: 12),
               divergencePanel(),
+              const SizedBox(height: 12),
+              rsiPanel(),
               const SizedBox(height: 12),
               stochPanel(),
               const SizedBox(height: 12),
