@@ -612,7 +612,7 @@ class _HomeState extends State<Home> {
   Widget rsiPanel() {
     if (m == null || m!.prices.length < 5) return const SizedBox.shrink();
     final values = rsiAligned(m!.prices, 4);
-    final start = math.max(0, values.length - 14).toInt();
+    final start = math.max(0, values.length - 60).toInt();
     final visible = values.sublist(start);
     final spots = <FlSpot>[
       for (int i = 0; i < visible.length; i++)
@@ -620,7 +620,7 @@ class _HomeState extends State<Home> {
     ];
     final current = visible.isNotEmpty ? visible.last : null;
     return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('RSI (4) — LAST 14 DAYS',
+      const Text('RSI (4) — LAST 60 DAYS',
           style: TextStyle(letterSpacing: 1.1, fontSize: 12, fontWeight: FontWeight.bold)),
       const SizedBox(height: 8),
       Text('Current RSI (4): ${current?.toStringAsFixed(1) ?? '--'}',
@@ -652,7 +652,7 @@ class _HomeState extends State<Home> {
         ],
       ))),
       const SizedBox(height: 6),
-      const Text('RSI(4) line • 30 oversold • 70 overbought • Latest 14 daily candles',
+      const Text('RSI(4) line • 30 oversold • 70 overbought • Latest 60 daily candles',
           style: TextStyle(color: Colors.white54, fontSize: 10)),
     ]));
   }
