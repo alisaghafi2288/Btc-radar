@@ -553,7 +553,6 @@ class _HomeState extends State<Home> {
   }
 
 
-  Widget cciPanel() {
   Widget rsi4Panel() {
     final values = m == null ? <double?>[] : rsiSeries(m!.prices, 4);
     final valid = values.whereType<double>().toList();
