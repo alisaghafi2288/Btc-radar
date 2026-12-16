@@ -59,6 +59,26 @@ double rsi(List<double> x, int n) {
   return 100 - (100 / (1 + rs));
 }
 
+// Wilder-style rolling RSI values aligned to the source candle indexes.
+List<double?> rsiSeries(List<double> prices, int period) {
+  final out = List<double?>.filled(prices.length, null);
+  if (prices.length <= period) return out;
+  for (int i = period; i < prices.length; i++) {
+    double gains = 0, losses = 0;
+    for (int j = i - period + 1; j <= i; j++) {
+      final delta = prices[j] - prices[j - 1];
+      if (delta > 0) { gains += delta; } else { losses -= delta; }
+    }
+    if (losses == 0) {
+      out[i] = gains == 0 ? 50 : 100;
+    } else {
+      final rs = (gains / period) / (losses / period);
+      out[i] = 100 - 100 / (1 + rs);
+    }
+  }
+  return out;
+}
+
 class StochRsiData {
   final List<double> k;
   final List<double> d;
@@ -108,6 +128,79 @@ List<double> cciSeries(List<double> prices, [int period = 20]) {
         .reduce((a, b) => a + b) / period;
     out.add(meanDeviation == 0 ? 0 : (prices[i] - mean) / (0.015 * meanDeviation));
   }
+  return out;
+}
+
+List<double?> alignedCci(List<double> typical, [int period = 20]) {
+  final out = List<double?>.filled(typical.length, null);
+  final values = cciSeries(typical, period);
+  for (int i = 0; i < values.length; i++) out[i + period - 1] = values[i];
+  return out;
+}
+
+class DivergenceResult {
+  final String code;
+  final String detail;
+  const DivergenceResult(this.code, this.detail);
+}
+
+List<int> _confirmedPivots(List<double> values, bool lows, {int left = 3, int right = 3}) {
+  final found = <int>[];
+  for (int i = left; i < values.length - right; i++) {
+    bool pivot = true;
+    for (int j = i - left; j <= i + right; j++) {
+      if (j == i) continue;
+      if (lows ? values[i] >= values[j] : values[i] <= values[j]) {
+        pivot = false;
+        break;
+      }
+    }
+    if (pivot) found.add(i);
+  }
+  return found;
+}
+
+DivergenceResult detectDivergence(
+    List<double> priceHighs, List<double> priceLows, List<double?> indicator) {
+  final n = math.min(math.min(priceHighs.length, priceLows.length), indicator.length).toInt();
+  if (n < 20) return const DivergenceResult('—', 'Insufficient data');
+  final highs = _confirmedPivots(priceHighs.sublist(0, n), false);
+  final lows = _confirmedPivots(priceLows.sublist(0, n), true);
+  DivergenceResult? bearish, bullish;
+
+  if (highs.length >= 2) {
+    final a = highs[highs.length - 2], b = highs.last;
+    final ia = indicator[a], ib = indicator[b];
+    if (ia != null && ib != null) {
+      if (priceHighs[b] > priceHighs[a] && ib < ia) {
+        bearish = const DivergenceResult('RD−', 'Regular bearish');
+      } else if (priceHighs[b] < priceHighs[a] && ib > ia) {
+        bearish = const DivergenceResult('HD−', 'Hidden bearish');
+      }
+    }
+  }
+  if (lows.length >= 2) {
+    final a = lows[lows.length - 2], b = lows.last;
+    final ia = indicator[a], ib = indicator[b];
+    if (ia != null && ib != null) {
+      if (priceLows[b] < priceLows[a] && ib > ia) {
+        bullish = const DivergenceResult('RD+', 'Regular bullish');
+      } else if (priceLows[b] > priceLows[a] && ib < ia) {
+        bullish = const DivergenceResult('HD+', 'Hidden bullish');
+      }
+    }
+  }
+  if (bearish != null && bullish != null) {
+    return const DivergenceResult('Mixed', 'Bullish and bearish patterns both detected');
+  }
+  return bullish ?? bearish ?? const DivergenceResult('None', 'No confirmed divergence');
+}
+
+List<double?> alignStochK(List<double> prices) {
+  final data = stochasticRsi(prices);
+  final out = List<double?>.filled(prices.length, null);
+  final start = prices.length - data.k.length;
+  for (int i = 0; i < data.k.length; i++) out[start + i] = data.k[i];
   return out;
 }
 
@@ -405,20 +498,9 @@ class _HomeState extends State<Home> {
     final d = hasData ? data.d.last : 0.0;
     return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        const Text('STOCH RSI (14, 14, 3, 3)',
+        const Text('STOCH RSI (14, 14, 3, 3) — DAILY',
             style: TextStyle(letterSpacing: 1.1, fontSize: 12, fontWeight: FontWeight.bold)),
-        DropdownButton<String>(
-          value: selectedInterval,
-          dropdownColor: const Color(0xff171d27),
-          underline: const SizedBox.shrink(),
-          items: const [
-            DropdownMenuItem(value: '15m', child: Text('15m')),
-            DropdownMenuItem(value: '1h', child: Text('1H')),
-            DropdownMenuItem(value: '4h', child: Text('4H')),
-            DropdownMenuItem(value: '1d', child: Text('1D')),
-          ],
-          onChanged: stochLoading ? null : (v) { if (v != null) changeStochInterval(v); },
-        ),
+        const Text('1D', style: TextStyle(color: Colors.white60, fontWeight: FontWeight.bold)),
       ]),
       Row(children: [
         const Text('K ', style: TextStyle(color: Color(0xff42d9f5), fontWeight: FontWeight.bold)),
@@ -470,6 +552,87 @@ class _HomeState extends State<Home> {
     ]));
   }
 
+
+  Widget cciPanel() {
+  Widget rsi4Panel() {
+    final values = m == null ? <double?>[] : rsiSeries(m!.prices, 4);
+    final valid = values.whereType<double>().toList();
+    if (valid.isEmpty) return card(const Text('RSI (4) — DAILY\\nWaiting for data...'));
+    final current = valid.last;
+    final visible = values.length > 180 ? values.sublist(values.length - 180) : values;
+    final spots = <FlSpot>[];
+    for (int i = 0; i < visible.length; i++) {
+      final v = visible[i];
+      if (v != null) spots.add(FlSpot(i.toDouble(), v));
+    }
+    return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('RSI (4) — DAILY', style: TextStyle(letterSpacing: 1.1, fontSize: 12, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
+      Text('Current RSI(4): ${current.toStringAsFixed(1)}',
+          style: TextStyle(fontWeight: FontWeight.bold,
+              color: current <= 30 ? Colors.greenAccent : current >= 70 ? Colors.redAccent : Colors.white)),
+      const SizedBox(height: 10),
+      SizedBox(height: 155, child: LineChart(LineChartData(
+        minY: 0, maxY: 100, minX: 0, maxX: (visible.length - 1).toDouble(),
+        gridData: const FlGridData(show: false),
+        titlesData: const FlTitlesData(show: false),
+        borderData: FlBorderData(show: false),
+        extraLinesData: ExtraLinesData(horizontalLines: [
+          HorizontalLine(y: 30, color: Colors.greenAccent.withValues(alpha: .7), strokeWidth: 1, dashArray: [5, 4]),
+          HorizontalLine(y: 70, color: Colors.redAccent.withValues(alpha: .7), strokeWidth: 1, dashArray: [5, 4]),
+          HorizontalLine(y: 50, color: Colors.white24, strokeWidth: 1),
+        ]),
+        lineBarsData: [LineChartBarData(
+          spots: spots, isCurved: true, dotData: const FlDotData(show: false),
+          barWidth: 1.7, color: const Color(0xff42d9a8))],
+      ))),
+      const SizedBox(height: 6),
+      const Text('RSI(4) line  •  Oversold 30  •  Overbought 70',
+          style: TextStyle(color: Colors.white54, fontSize: 10)),
+    ]));
+  }
+
+  Widget divergencePanel() {
+    if (m == null) return const SizedBox.shrink();
+    final typical = [for (int i = 0; i < m!.prices.length; i++)
+      (m!.highs[i] + m!.lows[i] + m!.prices[i]) / 3];
+    final rsi = rsiSeries(m!.prices, 4);
+    final cci = alignedCci(typical, 20);
+    final stochK = alignStochK(m!.prices);
+    final results = <String, DivergenceResult>{
+      'RSI (4)': detectDivergence(m!.highs, m!.lows, rsi),
+      'CCI (20)': detectDivergence(m!.highs, m!.lows, cci),
+      'Stoch RSI K': detectDivergence(m!.highs, m!.lows, stochK),
+    };
+    Color signalColor(String code) {
+      if (code == 'RD+' || code == 'HD+') return Colors.greenAccent;
+      if (code == 'RD−' || code == 'HD−') return Colors.redAccent;
+      if (code == 'Mixed') return Colors.orangeAccent;
+      return Colors.white70;
+    }
+    return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('DIVERGENCE DETECTOR — DAILY',
+          style: TextStyle(letterSpacing: 1.2, fontSize: 12, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 5),
+      const Text('Regular + hidden • confirmed swing pivots only',
+          style: TextStyle(color: Colors.white54, fontSize: 10)),
+      const SizedBox(height: 12),
+      for (final entry in results.entries) Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(entry.key, style: const TextStyle(fontWeight: FontWeight.w600)),
+            Text(entry.value.detail, style: const TextStyle(color: Colors.white54, fontSize: 10)),
+          ])),
+          Text(entry.value.code, style: TextStyle(fontWeight: FontWeight.w900,
+              fontSize: 16, color: signalColor(entry.value.code))),
+        ]),
+      ),
+      const Divider(color: Colors.white12),
+      const Text('RD+ / RD− = regular bullish / bearish   •   HD+ / HD− = hidden bullish / bearish',
+          style: TextStyle(color: Colors.white54, fontSize: 10)),
+    ]));
+  }
 
   Widget cciPanel() {
     final typical = m == null ? <double>[] : [
@@ -624,7 +787,11 @@ class _HomeState extends State<Home> {
               const SizedBox(height: 12),
               stochPanel(),
               const SizedBox(height: 12),
+              cciPanel(),              rsi4Panel(),
+              const SizedBox(height: 12),
               cciPanel(),
+              const SizedBox(height: 12),
+              divergencePanel(),
               const SizedBox(height: 12),
               card(const Text(
                   'SIGNAL RULES\n\n'
