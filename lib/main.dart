@@ -502,8 +502,8 @@ class _HomeState extends State<Home> {
       ]));
 
   Widget chart(List<double> x) {
-    // Start focused on the latest 90 daily candles; pinch to zoom and drag to inspect history.
-    final n = math.min(90, x.length).toInt();
+    // Show the latest 7 daily candles; pinch to zoom and drag to inspect them.
+    final n = math.min(7, x.length).toInt();
     final offset = x.length - n;
     final p = x.sublist(offset);
     final lo = p.reduce(math.min), hi = p.reduce(math.max);
@@ -532,7 +532,7 @@ class _HomeState extends State<Home> {
       }
     }
     return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('DAILY BTC PRICE — DIVERGENCE MARKERS',
+      const Text('BTC PRICE — LAST 7 DAYS',
           style: TextStyle(letterSpacing: 1.2, fontSize: 12)),
       const SizedBox(height: 14),
       LayoutBuilder(builder: (context, constraints) => SizedBox(
@@ -578,7 +578,7 @@ class _HomeState extends State<Home> {
   Widget rsiPanel() {
     if (m == null || m!.prices.length < 5) return const SizedBox.shrink();
     final values = rsiAligned(m!.prices, 4);
-    final start = math.max(0, values.length - 90).toInt();
+    final start = math.max(0, values.length - 7).toInt();
     final visible = values.sublist(start);
     final spots = <FlSpot>[
       for (int i = 0; i < visible.length; i++)
@@ -618,7 +618,7 @@ class _HomeState extends State<Home> {
         ],
       ))),
       const SizedBox(height: 6),
-      const Text('RSI(4) line • 30 oversold • 70 overbought • Latest 90 daily candles',
+      const Text('RSI(4) line • 30 oversold • 70 overbought • Latest 7 daily candles',
           style: TextStyle(color: Colors.white54, fontSize: 10)),
     ]));
   }
@@ -649,7 +649,7 @@ class _HomeState extends State<Home> {
     final d = hasData ? data.d.last : 0.0;
     return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        const Text('STOCH RSI (14, 14, 3, 3)',
+        const Text('STOCH RSI (14, 14, 3, 3) — 7 DAYS',
             style: TextStyle(letterSpacing: 1.1, fontSize: 12, fontWeight: FontWeight.bold)),
         DropdownButton<String>(
           value: selectedInterval,
@@ -681,7 +681,7 @@ class _HomeState extends State<Home> {
         const SizedBox(height: 120, child: Center(child: Text('Waiting for Stoch RSI data...')))
       else
         SizedBox(height: 155, child: LineChart(LineChartData(
-          minY: 0, maxY: 100, minX: 0, maxX: (data.k.length - 1).toDouble(),
+          minY: 0, maxY: 100, minX: 0, maxX: (math.min(7, data.k.length) - 1).toDouble(),
           gridData: const FlGridData(show: false),
           titlesData: const FlTitlesData(show: false),
           borderData: FlBorderData(show: false),
@@ -692,11 +692,11 @@ class _HomeState extends State<Home> {
           ]),
           lineBarsData: [
             LineChartBarData(
-              spots: [for (int i=0; i<data.k.length; i++) FlSpot(i.toDouble(), data.k[i])],
+              spots: [for (int i=math.max(0, data.k.length - 7); i<data.k.length; i++) FlSpot((i - math.max(0, data.k.length - 7)).toDouble(), data.k[i])],
               isCurved: true, dotData: const FlDotData(show: false),
               barWidth: 1, color: const Color(0xff42d9f5)),
             LineChartBarData(
-              spots: [for (int i=0; i<data.d.length; i++) FlSpot(i.toDouble(), data.d[i])],
+              spots: [for (int i=math.max(0, data.d.length - 7); i<data.d.length; i++) FlSpot((i - math.max(0, data.d.length - 7)).toDouble(), data.d[i])],
               isCurved: true, dotData: const FlDotData(show: false),
               barWidth: 1, color: const Color(0xffffb454)),
           ],
@@ -725,8 +725,8 @@ class _HomeState extends State<Home> {
       return card(const Text('CCI (20)\\nWaiting for daily data...'));
     }
     final current = values.last;
-    final visible = values.length > 180
-        ? values.sublist(values.length - 180)
+    final visible = values.length > 7
+        ? values.sublist(values.length - 7)
         : values;
     double bound = 150;
     for (final v in visible) {
@@ -734,7 +734,7 @@ class _HomeState extends State<Home> {
     }
     bound = math.min(bound, 500).toDouble();
     return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('CCI (20) — DAILY',
+      const Text('CCI (20) — LAST 7 DAYS',
           style: TextStyle(letterSpacing: 1.1, fontSize: 12, fontWeight: FontWeight.bold)),
       const SizedBox(height: 8),
       Text('Current CCI: ${current.toStringAsFixed(1)}',
