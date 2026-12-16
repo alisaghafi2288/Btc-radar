@@ -351,7 +351,7 @@ List<int> _pricePivots(List<double> values, bool highs) {
 int? _nearestOscillatorPivot(List<double?> values, int around, bool highs) {
   int? best;
   double? bestDistance;
-  for (int i = math.max(2, around - 3); i <= math.min(values.length - 3, around + 3); i++) {
+  for (int i = math.max(2, around - 3).toInt(); i <= math.min(values.length - 3, around + 3).toInt(); i++) {
     final v = values[i];
     if (v == null) continue;
     bool pivot = true;
