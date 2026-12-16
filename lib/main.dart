@@ -376,37 +376,32 @@ DivergenceSignal? _detectOne(String name, List<double> prices,
     List<double?> oscillator, bool highs) {
   final pivots = _pricePivots(prices, highs);
   if (pivots.length < 2) return null;
-  // Search backwards for the latest pair with valid, nearby oscillator pivots.
-  for (int p = pivots.length - 1; p > 0; p--) {
-    final second = pivots[p];
-    for (int q = p - 1; q >= 0; q--) {
-      final first = pivots[q];
-      if (second - first < 5) continue;
-      if (second - first > 90) break;
-      final oi1 = _nearestOscillatorPivot(oscillator, first, highs);
-      final oi2 = _nearestOscillatorPivot(oscillator, second, highs);
-      if (oi1 == null || oi2 == null || oi2 <= oi1) continue;
-      final a = oscillator[oi1]!, b = oscillator[oi2]!;
-      final priceA = prices[first], priceB = prices[second];
-      if (highs) {
-        if (priceB < priceA && b > a) {
-          return DivergenceSignal(name, 'HD−', 'Hidden bearish divergence',
-              first, second, true);
-        }
-        if (priceB > priceA && b < a) {
-          return DivergenceSignal(name, 'RD−', 'Regular bearish divergence',
-              first, second, true);
-        }
-      } else {
-        if (priceB > priceA && b < a) {
-          return DivergenceSignal(name, 'HD+', 'Hidden bullish divergence',
-              first, second, false);
-        }
-        if (priceB < priceA && b > a) {
-          return DivergenceSignal(name, 'RD+', 'Regular bullish divergence',
-              first, second, false);
-        }
-      }
+  // Compare only the two most recent price pivots; do not fall back to older pairs.
+  final first = pivots[pivots.length - 2];
+  final second = pivots.last;
+  if (second - first < 5 || second - first > 90) return null;
+  final oi1 = _nearestOscillatorPivot(oscillator, first, highs);
+  final oi2 = _nearestOscillatorPivot(oscillator, second, highs);
+  if (oi1 == null || oi2 == null || oi2 <= oi1) return null;
+  final a = oscillator[oi1]!, b = oscillator[oi2]!;
+  final priceA = prices[first], priceB = prices[second];
+  if (highs) {
+    if (priceB < priceA && b > a) {
+      return DivergenceSignal(name, 'HD−', 'Hidden bearish divergence',
+          first, second, true);
+    }
+    if (priceB > priceA && b < a) {
+      return DivergenceSignal(name, 'RD−', 'Regular bearish divergence',
+          first, second, true);
+    }
+  } else {
+    if (priceB > priceA && b < a) {
+      return DivergenceSignal(name, 'HD+', 'Hidden bullish divergence',
+          first, second, false);
+    }
+    if (priceB < priceA && b > a) {
+      return DivergenceSignal(name, 'RD+', 'Regular bullish divergence',
+          first, second, false);
     }
   }
   return null;
@@ -519,8 +514,8 @@ class _HomeState extends State<Home> {
       ]));
 
   Widget chart(List<double> x) {
-    // Show the latest 31 daily candles; pinch to zoom and drag to inspect them.
-    final n = math.min(31, x.length).toInt();
+    // Show the latest 60 daily candles; pinch to zoom and drag to inspect them.
+    final n = math.min(60, x.length).toInt();
     final offset = x.length - n;
     final p = x.sublist(offset);
     final lo = p.reduce(math.min), hi = p.reduce(math.max);
@@ -549,7 +544,7 @@ class _HomeState extends State<Home> {
       }
     }
     return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('BTC PRICE — LAST 31 DAYS',
+      const Text('BTC PRICE — LAST 60 DAYS',
           style: TextStyle(letterSpacing: 1.2, fontSize: 12)),
       const SizedBox(height: 8),
       Row(mainAxisAlignment: MainAxisAlignment.end, children: [
@@ -617,7 +612,7 @@ class _HomeState extends State<Home> {
   Widget rsiPanel() {
     if (m == null || m!.prices.length < 5) return const SizedBox.shrink();
     final values = rsiAligned(m!.prices, 4);
-    final start = math.max(0, values.length - 31).toInt();
+    final start = math.max(0, values.length - 14).toInt();
     final visible = values.sublist(start);
     final spots = <FlSpot>[
       for (int i = 0; i < visible.length; i++)
@@ -625,7 +620,7 @@ class _HomeState extends State<Home> {
     ];
     final current = visible.isNotEmpty ? visible.last : null;
     return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('RSI (4) — DAILY',
+      const Text('RSI (4) — LAST 14 DAYS',
           style: TextStyle(letterSpacing: 1.1, fontSize: 12, fontWeight: FontWeight.bold)),
       const SizedBox(height: 8),
       Text('Current RSI (4): ${current?.toStringAsFixed(1) ?? '--'}',
@@ -657,7 +652,7 @@ class _HomeState extends State<Home> {
         ],
       ))),
       const SizedBox(height: 6),
-      const Text('RSI(4) line • 30 oversold • 70 overbought • Latest 31 daily candles',
+      const Text('RSI(4) line • 30 oversold • 70 overbought • Latest 14 daily candles',
           style: TextStyle(color: Colors.white54, fontSize: 10)),
     ]));
   }
@@ -688,7 +683,7 @@ class _HomeState extends State<Home> {
     final d = hasData ? data.d.last : 0.0;
     return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        const Text('STOCH RSI (14, 14, 3, 3) — 31 DAYS',
+        const Text('STOCH RSI (14, 14, 3, 3) — 60 DAYS',
             style: TextStyle(letterSpacing: 1.1, fontSize: 12, fontWeight: FontWeight.bold)),
         DropdownButton<String>(
           value: selectedInterval,
@@ -720,7 +715,7 @@ class _HomeState extends State<Home> {
         const SizedBox(height: 120, child: Center(child: Text('Waiting for Stoch RSI data...')))
       else
         SizedBox(height: 155, child: LineChart(LineChartData(
-          minY: 0, maxY: 100, minX: 0, maxX: (math.min(31, data.k.length) - 1).toDouble(),
+          minY: 0, maxY: 100, minX: 0, maxX: (math.min(60, data.k.length) - 1).toDouble(),
           gridData: const FlGridData(show: false),
           titlesData: const FlTitlesData(show: false),
           borderData: FlBorderData(show: false),
@@ -731,11 +726,11 @@ class _HomeState extends State<Home> {
           ]),
           lineBarsData: [
             LineChartBarData(
-              spots: [for (int i=math.max(0, data.k.length - 31); i<data.k.length; i++) FlSpot((i - math.max(0, data.k.length - 7)).toDouble(), data.k[i])],
+              spots: [for (int i=math.max(0, data.k.length - 60); i<data.k.length; i++) FlSpot((i - math.max(0, data.k.length - 60)).toDouble(), data.k[i])],
               isCurved: true, dotData: const FlDotData(show: false),
               barWidth: 1, color: const Color(0xff42d9f5)),
             LineChartBarData(
-              spots: [for (int i=math.max(0, data.d.length - 31); i<data.d.length; i++) FlSpot((i - math.max(0, data.d.length - 7)).toDouble(), data.d[i])],
+              spots: [for (int i=math.max(0, data.d.length - 60); i<data.d.length; i++) FlSpot((i - math.max(0, data.d.length - 60)).toDouble(), data.d[i])],
               isCurved: true, dotData: const FlDotData(show: false),
               barWidth: 1, color: const Color(0xffffb454)),
           ],
@@ -764,8 +759,8 @@ class _HomeState extends State<Home> {
       return card(const Text('CCI (20)\\nWaiting for daily data...'));
     }
     final current = values.last;
-    final visible = values.length > 31
-        ? values.sublist(values.length - 31)
+    final visible = values.length > 60
+        ? values.sublist(values.length - 60)
         : values;
     double bound = 150;
     for (final v in visible) {
@@ -773,7 +768,7 @@ class _HomeState extends State<Home> {
     }
     bound = math.min(bound, 500).toDouble();
     return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('CCI (20) — LAST 31 DAYS',
+      const Text('CCI (20) — LAST 60 DAYS',
           style: TextStyle(letterSpacing: 1.1, fontSize: 12, fontWeight: FontWeight.bold)),
       const SizedBox(height: 8),
       Text('Current CCI: ${current.toStringAsFixed(1)}',
@@ -835,7 +830,7 @@ class _HomeState extends State<Home> {
         }),
       ],
       const SizedBox(height: 6),
-      const Text('Markers identify both daily price pivots used by each detected divergence.',
+      const Text('Only the latest two daily highs and latest two daily lows are compared for divergence.',
           style: TextStyle(color: Colors.white38, fontSize: 10)),
     ]));
   }
