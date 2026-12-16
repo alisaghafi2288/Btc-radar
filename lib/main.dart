@@ -27,7 +27,8 @@ class Market {
   final double price, change;
   final List<double> prices;
   final List<double> volumes;
-  Market(this.price, this.change, this.prices, this.volumes);
+  final List<double> highs, lows;
+  Market(this.price, this.change, this.prices, this.volumes, this.highs, this.lows);
 }
 
 // ---------- Technical indicators ----------
@@ -95,8 +96,7 @@ StochRsiData stochasticRsi(List<double> prices) {
 }
 
 
-// Commodity Channel Index calculated from daily closing prices.
-// Close is used as a practical proxy because the current market model stores closes.
+// Commodity Channel Index using the standard typical price: (high + low + close) / 3.
 List<double> cciSeries(List<double> prices, [int period = 20]) {
   if (prices.length < period) return [];
   final out = <double>[];
@@ -266,12 +266,16 @@ class Api {
 
     final prices = candles.map((c) => parseNumber(c[4])).toList();
     final volumes = candles.map((c) => parseNumber(c[5])).toList();
+    final highs = candles.map((c) => parseNumber(c[2])).toList();
+    final lows = candles.map((c) => parseNumber(c[3])).toList();
 
     return Market(
       parseNumber(ticker['lastPrice']),
       parseNumber(ticker['priceChangePercent']),
       prices,
       volumes,
+      highs,
+      lows,
     );
   }
 }
@@ -468,7 +472,11 @@ class _HomeState extends State<Home> {
 
 
   Widget cciPanel() {
-    final values = cciSeries(m?.prices ?? []);
+    final typical = m == null ? <double>[] : [
+      for (int i = 0; i < m!.prices.length; i++)
+        (m!.highs[i] + m!.lows[i] + m!.prices[i]) / 3,
+    ];
+    final values = cciSeries(typical);
     if (values.isEmpty) {
       return card(const Text('CCI (20)\\nWaiting for daily data...'));
     }
@@ -515,7 +523,7 @@ class _HomeState extends State<Home> {
       const Text('+100 Overbought  •  0 Neutral  •  -100 Oversold',
           style: TextStyle(color: Colors.white54, fontSize: 10)),
       const SizedBox(height: 4),
-      const Text('CCI uses a 20-day period and daily closing-price data.',
+      const Text('CCI uses the standard typical price (high + low + close) with a 20-day period.',
           style: TextStyle(color: Colors.white38, fontSize: 10)),
     ]));
   }
