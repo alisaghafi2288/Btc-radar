@@ -12,7 +12,7 @@ class App extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
-    title: 'BTC Radar',
+    title: 'BTC Radar by Ali Saghafi',
     theme: ThemeData(
       brightness: Brightness.dark, useMaterial3: true,
       scaffoldBackgroundColor: const Color(0xff070a0f),
@@ -92,6 +92,23 @@ StochRsiData stochasticRsi(List<double> prices) {
     d.add(k.sublist(i - 2, i + 1).reduce((a,b) => a+b) / 3);
   }
   return StochRsiData(k.sublist(k.length - d.length), d);
+}
+
+
+// Commodity Channel Index calculated from daily closing prices.
+// Close is used as a practical proxy because the current market model stores closes.
+List<double> cciSeries(List<double> prices, [int period = 20]) {
+  if (prices.length < period) return [];
+  final out = <double>[];
+  for (int i = period - 1; i < prices.length; i++) {
+    final window = prices.sublist(i - period + 1, i + 1);
+    final mean = window.reduce((a, b) => a + b) / period;
+    final meanDeviation = window
+        .map((v) => (v - mean).abs())
+        .reduce((a, b) => a + b) / period;
+    out.add(meanDeviation == 0 ? 0 : (prices[i] - mean) / (0.015 * meanDeviation));
+  }
+  return out;
 }
 
 // MACD: returns (macd line, signal line, histogram) for the latest point
@@ -274,7 +291,7 @@ class _HomeState extends State<Home> {
   String? error;
   String? stochError;
   List<double> stochPrices = [];
-  String selectedInterval = '4h';
+  String selectedInterval = '1d';
   bool stochLoading = false;
 
   @override
@@ -429,11 +446,11 @@ class _HomeState extends State<Home> {
             LineChartBarData(
               spots: [for (int i=0; i<data.k.length; i++) FlSpot(i.toDouble(), data.k[i])],
               isCurved: true, dotData: const FlDotData(show: false),
-              barWidth: 2, color: const Color(0xff42d9f5)),
+              barWidth: 1, color: const Color(0xff42d9f5)),
             LineChartBarData(
               spots: [for (int i=0; i<data.d.length; i++) FlSpot(i.toDouble(), data.d[i])],
               isCurved: true, dotData: const FlDotData(show: false),
-              barWidth: 2, color: const Color(0xffffb454)),
+              barWidth: 1, color: const Color(0xffffb454)),
           ],
         ))),
       const SizedBox(height: 8),
@@ -446,6 +463,60 @@ class _HomeState extends State<Home> {
       const SizedBox(height: 5),
       const Text('K = cyan  •  D = orange  •  Levels: 20 / 80',
           style: TextStyle(color: Colors.white54, fontSize: 10)),
+    ]));
+  }
+
+
+  Widget cciPanel() {
+    final values = cciSeries(m?.prices ?? []);
+    if (values.isEmpty) {
+      return card(const Text('CCI (20)\\nWaiting for daily data...'));
+    }
+    final current = values.last;
+    final visible = values.length > 180
+        ? values.sublist(values.length - 180)
+        : values;
+    double bound = 150;
+    for (final v in visible) {
+      bound = math.max(bound, v.abs()).toDouble();
+    }
+    bound = math.min(bound, 500).toDouble();
+    return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('CCI (20) — DAILY',
+          style: TextStyle(letterSpacing: 1.1, fontSize: 12, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
+      Text('Current CCI: ${current.toStringAsFixed(1)}',
+          style: TextStyle(fontWeight: FontWeight.bold,
+              color: current >= 100 ? Colors.redAccent :
+                     current <= -100 ? Colors.greenAccent : Colors.white)),
+      const SizedBox(height: 12),
+      SizedBox(height: 155, child: LineChart(LineChartData(
+        minY: -bound, maxY: bound,
+        minX: 0, maxX: (visible.length - 1).toDouble(),
+        gridData: const FlGridData(show: false),
+        titlesData: const FlTitlesData(show: false),
+        borderData: FlBorderData(show: false),
+        extraLinesData: ExtraLinesData(horizontalLines: [
+          HorizontalLine(y: 100, color: Colors.redAccent.withValues(alpha: .65),
+              strokeWidth: 1, dashArray: [5, 4]),
+          HorizontalLine(y: -100, color: Colors.greenAccent.withValues(alpha: .65),
+              strokeWidth: 1, dashArray: [5, 4]),
+          HorizontalLine(y: 0, color: Colors.white24, strokeWidth: 1),
+        ]),
+        lineBarsData: [
+          LineChartBarData(
+            spots: [for (int i = 0; i < visible.length; i++)
+              FlSpot(i.toDouble(), visible[i])],
+            isCurved: false, dotData: const FlDotData(show: false),
+            barWidth: 1.5, color: const Color(0xffb388ff)),
+        ],
+      ))),
+      const SizedBox(height: 6),
+      const Text('+100 Overbought  •  0 Neutral  •  -100 Oversold',
+          style: TextStyle(color: Colors.white54, fontSize: 10)),
+      const SizedBox(height: 4),
+      const Text('CCI uses a 20-day period and daily closing-price data.',
+          style: TextStyle(color: Colors.white38, fontSize: 10)),
     ]));
   }
 
@@ -471,7 +542,7 @@ class _HomeState extends State<Home> {
     final c = scoreColor(s);
     return Scaffold(
       appBar: AppBar(
-          title: const Text('BTC Radar 5.4', style: TextStyle(fontWeight: FontWeight.w900)),
+          title: const Text('BTC Radar 5.5 by Ali Saghafi', style: TextStyle(fontWeight: FontWeight.w900)),
           actions: [IconButton(onPressed: loading ? null : refresh, icon: const Icon(Icons.refresh))]),
       body: RefreshIndicator(
           onRefresh: refresh,
