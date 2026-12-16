@@ -624,6 +624,8 @@ class _HomeState extends State<Home> {
               const SizedBox(height: 12),
               stochPanel(),
               const SizedBox(height: 12),
+              cciPanel(),
+              const SizedBox(height: 12),
               card(const Text(
                   'SIGNAL RULES\n\n'
                   'BUY WATCH: score 35 or below\n'
