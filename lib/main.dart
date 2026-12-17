@@ -251,7 +251,7 @@ class Api {
         .replaceAll(RegExp(r'<[^>]*>'), ' ')
         .replaceAll('&nbsp;', ' ')
         .replaceAll('&amp;', '&')
-        .replaceAll(RegExp(r'\\s+'), ' ');
+        .replaceAll(RegExp(r'\s+'), ' ');
     final waveMatch = RegExp(r'Daily\\s+Wave\\s+([A-C0-9]+)\\s+(up|down)', caseSensitive: false).firstMatch(page);
     final checkedMatch = RegExp(r'Checked\\s+(\\d{1,2}\\s+\\w+\\s+\\d{4},\\s+\\d{2}:\\d{2}\\s+UTC)', caseSensitive: false).firstMatch(page);
     if (waveMatch == null || checkedMatch == null) {
