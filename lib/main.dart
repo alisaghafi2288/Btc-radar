@@ -475,20 +475,22 @@ class _HomeState extends State<Home> {
   String selectedInterval = '1d';
   bool stochLoading = false;
   final TransformationController _priceChartTransform = TransformationController();
+  final TransformationController _elliottChartTransform = TransformationController();
 
-  void _zoomPriceChart(double factor) {
-    final current = _priceChartTransform.value.getMaxScaleOnAxis();
+  void _zoomChart(TransformationController controller, double factor) {
+    final current = controller.value.getMaxScaleOnAxis();
     final next = (current * factor).clamp(1.0, 5.0).toDouble();
-    _priceChartTransform.value = Matrix4.identity()..scale(next);
+    controller.value = Matrix4.identity()..scale(next);
   }
 
-  void _resetPriceChartZoom() {
-    _priceChartTransform.value = Matrix4.identity();
+  void _resetChartZoom(TransformationController controller) {
+    controller.value = Matrix4.identity();
   }
 
   @override
   void dispose() {
     _priceChartTransform.dispose();
+    _elliottChartTransform.dispose();
     super.dispose();
   }
 
@@ -555,7 +557,8 @@ class _HomeState extends State<Home> {
         Text(a, style: const TextStyle(color: Colors.white60, fontSize: 12))
       ]));
 
-  Widget chart(Market market) {
+  Widget chart(Market market, {bool isElliott = false}) {
+    final transform = isElliott ? _elliottChartTransform : _priceChartTransform;
     // Display the latest 60 DAILY OHLC candles; pinch to zoom and drag to inspect.
     final n = math.min(60, market.prices.length).toInt();
     final offset = market.prices.length - n;
@@ -580,26 +583,26 @@ class _HomeState extends State<Home> {
         IconButton(
           tooltip: 'Zoom in',
           visualDensity: VisualDensity.compact,
-          onPressed: () => _zoomPriceChart(1.25),
+          onPressed: () => _zoomChart(transform, 1.25),
           icon: const Icon(Icons.add_circle_outline),
         ),
         IconButton(
           tooltip: 'Zoom out',
           visualDensity: VisualDensity.compact,
-          onPressed: () => _zoomPriceChart(0.8),
+          onPressed: () => _zoomChart(transform, 0.8),
           icon: const Icon(Icons.remove_circle_outline),
         ),
         IconButton(
           tooltip: 'Reset zoom',
           visualDensity: VisualDensity.compact,
-          onPressed: _resetPriceChartZoom,
+          onPressed: () => _resetChartZoom(transform),
           icon: const Icon(Icons.fit_screen),
         ),
       ]),
       LayoutBuilder(builder: (context, constraints) => SizedBox(
         height: 230,
         child: InteractiveViewer(
-          transformationController: _priceChartTransform,
+          transformationController: transform,
           minScale: 1,
           maxScale: 5,
           panEnabled: true,
