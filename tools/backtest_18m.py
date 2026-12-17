@@ -287,7 +287,7 @@ def main():
     parser.add_argument("--output-dir", default="backtest-output")
     parser.add_argument("--fee", type=float, default=FEE,
                         help="fee per side as decimal; default 0.001 = 0.10%%")
-    parser.add_argument("--ema-mode", choices=["none", "trend", "cross", "hybrid", "ema_cross", "trail3", "trail4", "trail5"],
+    parser.add_argument("--ema-mode", choices=["none", "trend", "cross", "hybrid", "ema_cross", "trail3", "trail35", "trail4", "trail5"],
                         default="none", help="EMA 10/21 strategy experiment")
     parser.add_argument("--start-date", help="Optional UTC test start date YYYY-MM-DD")
     parser.add_argument("--end-date", help="Optional UTC test end date YYYY-MM-DD")
@@ -342,7 +342,7 @@ def main():
     in_position = False
     entry = None
     position_peak = 0.0
-    trailing_pct = {'trail3': 0.03, 'trail4': 0.04, 'trail5': 0.05}.get(args.ema_mode, 0.0)
+    trailing_pct = {'trail3': 0.03, 'trail35': 0.035, 'trail4': 0.04, 'trail5': 0.05}.get(args.ema_mode, 0.0)
     trades, equity_curve, signal_rows = [], [], []
     buy_conditions = sell_conditions = 0
     exposure_days = 0
@@ -363,7 +363,7 @@ def main():
         if score is None:
             continue
         trailing_exit = False
-        if args.ema_mode in ('ema_cross', 'trail3', 'trail4', 'trail5'):
+        if args.ema_mode in ('ema_cross', 'trail3', 'trail35', 'trail4', 'trail5'):
             buy_signal = score["ema_cross_up"]
             if in_position and trailing_pct > 0:
                 position_peak = max(position_peak, prices[-1])
