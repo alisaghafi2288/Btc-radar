@@ -285,12 +285,13 @@ class ElliottWavePanel extends StatelessWidget {
           reversal:.012,minBars:2);
       final lowerPivots=lower.map((v)=>_Pivot(v.i+lowerStart,v.p,v.high))
           .where((v)=>v.i>=parentStart).toList();
-      final completedLower=math.max(0,lowerPivots.length-1);
       const roman=['i','ii','iii','iv','v'];
-      final subIndex=completedLower.clamp(0,4).toInt();
-      subwavePosition=lowerPivots.length<2
-          ?'Lower degree: insufficient confirmed daily swings'
-          : 'Possible subwave (${roman[subIndex]}) developing — provisional; internal structure needs validation';
+      final subIndex=lowerPivots.length.clamp(0,4).toInt();
+      subwavePosition=lowerPivots.isEmpty
+          ?'Lower degree: insufficient confirmed daily swings; wave (i) is not yet countable'
+          : lowerPivots.length>=5
+              ?'Possible subwave (v) completed; next corrective leg may be (a) — provisional'
+              :'Possible subwave (${roman[subIndex]}) developing — provisional; internal structure needs validation';
 
       // Always put the final daily close on the plotted path. Do not assign a
       // numbered wave when the parent count itself is not structurally valid.
