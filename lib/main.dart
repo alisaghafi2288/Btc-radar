@@ -278,7 +278,7 @@ SignalScores signalScores(List<double> prices, List<double> volumes, [List<doubl
     if (opens != null && opens.length > entryIndex) {
       peakSinceEntry = math.max(peakSinceEntry, opens[entryIndex]);
     }
-    emaTrailingStop = peakSinceEntry * .96;
+    emaTrailingStop = peakSinceEntry * .965;
     emaTrailingExit = prices.last <= emaTrailingStop;
   }
 
@@ -1232,7 +1232,7 @@ class _HomeState extends State<Home> {
                 Text('EMA SELL TREND SCORE: ${signals.emaSellScore.toStringAsFixed(0)}/100'),
                 if (signals.emaCrossUp) const Text('FRESH EMA CROSS UP: BUY SIGNAL', style: TextStyle(color: Colors.greenAccent)),
                 if (signals.emaCrossDown) const Text('FRESH EMA CROSS DOWN: SELL SIGNAL', style: TextStyle(color: Colors.redAccent)),
-                if (signals.emaTrailingStop > 0) Text('EMA 4% trailing exit level: ${usd(signals.emaTrailingStop)}'),
+                if (signals.emaTrailingStop > 0) Text('EMA 3.5% trailing exit level: ${usd(signals.emaTrailingStop)}'),
                 if (signals.emaTrailingExit) const Text('EMA TRAILING EXIT TRIGGERED', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
                 Text('50D SMA: ${usd(sma(m!.analysisPrices, 50))}'),
                 Text('200D SMA: ${usd(sma(m!.analysisPrices, 200))}'),
@@ -1273,7 +1273,7 @@ class _HomeState extends State<Home> {
                   'BUY SETUP: independent score from 0 to 100; higher means stronger potential bottom / rebound conditions.\n'
                   'SELL SETUP: independent score from 0 to 100; higher means stronger potential top / downside-risk conditions.\n'
                   'CONFIRMATION: separate 0 to 100 score measuring whether price and momentum support that direction.\n'
-                  'EMA TREND STRATEGY: EMA 10 above EMA 21 gives a separate BUY trend score; EMA 21 above EMA 10 gives a separate SELL trend score. Fresh crosses are independent trend signals. A close-based 4% trailing exit is measured from the highest close since the latest bullish cross. EMA is kept separate from mean-reversion setup scores.\n\n'
+                  'EMA TREND STRATEGY: EMA 10 above EMA 21 gives a separate BUY trend score; EMA 21 above EMA 10 gives a separate SELL trend score. Fresh crosses are independent trend signals. A close-based 3.5% trailing exit is measured from the highest close since the latest bullish cross. EMA is kept separate from mean-reversion setup scores.\n\n'
                   'A setup score is not a probability and is not an entry instruction by itself. A strong setup without confirmation remains a watch. Buy and sell scores are not mathematical opposites and can both be low or elevated. Scores use daily market data including the current live candle. On-chain and ETF flow factors are not included.',
                   style: TextStyle(height: 1.5))),
               const SizedBox(height: 12),
