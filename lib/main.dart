@@ -2,7 +2,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 
 void main() => runApp(const App());
@@ -506,7 +506,7 @@ class _HomeState extends State<Home> {
   void _zoomChart(TransformationController controller, double factor) {
     final current = controller.value.getMaxScaleOnAxis();
     final next = (current * factor).clamp(1.0, 5.0).toDouble();
-    controller.value = Matrix4.identity()..scale(next);
+    controller.value = Matrix4.identity()..scaleByDouble(next, next, 1, 1);
   }
 
   void _resetChartZoom(TransformationController controller) {
