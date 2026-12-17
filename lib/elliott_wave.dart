@@ -293,6 +293,16 @@ class ElliottWavePanel extends StatelessWidget {
       if(last.i==closes.length-1){
         displayPivots[displayPivots.length-1]=_Pivot(last.i,closes.last,last.high);
         if(displayLabels.isNotEmpty)displayLabels[displayLabels.length-1]='${displayLabels.last} NOW';
+        if(isFullCycle){
+          if(completedCorrectionLegs==0){
+            currentPosition='Wave 5 ends at the latest daily candle; Wave A is next';
+          }else if(completedCorrectionLegs<=correctionNames.length){
+            final ended=correctionNames[completedCorrectionLegs-1];
+            currentPosition=completedCorrectionLegs<correctionNames.length
+                ?'Wave $ended ends at the latest daily candle; Wave ${correctionNames[completedCorrectionLegs]} is next'
+                :'Wave E ends at the latest daily candle; next higher-degree position is unconfirmed';
+          }
+        }
       }else{
         displayPivots.add(_Pivot(closes.length-1,closes.last,closes.last>=last.p));
         displayLabels.add('NOW');
