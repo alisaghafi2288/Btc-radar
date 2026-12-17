@@ -68,10 +68,16 @@ jobs:
         run: flutter test
 
       - name: Validate backtest script syntax
-        run: python3 -m py_compile tools/backtest_18m.py
+        run: |
+          python3 -m py_compile tools/backtest_18m.py tools/summarize_ema_backtests.py
 
-      - name: Run 18-month BTC Radar backtest
-        run: python3 tools/backtest_18m.py --output-dir backtest-output
+      - name: Run 18-month baseline and EMA 10/21 comparisons
+        run: |
+          python3 tools/backtest_18m.py --ema-mode none --output-dir backtest-output/none
+          python3 tools/backtest_18m.py --ema-mode trend --output-dir backtest-output/trend
+          python3 tools/backtest_18m.py --ema-mode cross --output-dir backtest-output/cross
+          python3 tools/backtest_18m.py --ema-mode hybrid --output-dir backtest-output/hybrid
+          python3 tools/summarize_ema_backtests.py
 
 
       - name: Analyze Dart code
