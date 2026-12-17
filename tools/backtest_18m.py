@@ -77,6 +77,17 @@ def ema_series(xs, n):
     return out
 
 
+def ema_cross_state(prices):
+    e10 = ema_series(prices, 10)
+    e21 = ema_series(prices, 21)
+    bullish = e10[-1] > e21[-1]
+    bearish = e21[-1] > e10[-1]
+    crossed_up = len(prices) > 1 and e10[-2] <= e21[-2] and e10[-1] > e21[-1]
+    crossed_down = len(prices) > 1 and e10[-2] >= e21[-2] and e10[-1] < e21[-1]
+    spread_pct = (e10[-1] / e21[-1] - 1.0) * 100.0 if e21[-1] else 0.0
+    return e10[-1], e21[-1], bullish, bearish, crossed_up, crossed_down, spread_pct
+
+
 def rsi_series(prices, period):
     out = [None] * len(prices)
     if period <= 0 or len(prices) <= period:
@@ -161,7 +172,7 @@ def bounded(value, maximum):
     return max(0.0, min(maximum, value))
 
 
-def signal_scores(prices, volumes):
+def signal_scores(prices, volumes, ema_mode='none'):
     if len(prices) < 200 or len(volumes) < 30:
         return None
     p = prices[-1]
@@ -185,6 +196,9 @@ def signal_scores(prices, volumes):
     k = k_values[-1] if has_stoch else 50.0
     d = d_values[-1] if has_stoch else 50.0
     k_up = has_stoch and k_values[-1] > k_values[-2]
+    ema10, ema21, ema_bull, ema_bear, ema_cross_up, ema_cross_down, ema_spread_pct = ema_cross_state(prices)
+    ema_buy_factor = bounded(max(0.0, ema_spread_pct) / 0.75 * 10.0, 10.0)
+    ema_sell_factor = bounded(max(0.0, -ema_spread_pct) / 0.75 * 10.0, 10.0)
 
     buy = [
         bounded((42 - rr) * 1.25, 25),
@@ -202,6 +216,23 @@ def signal_scores(prices, volumes):
         bounded((macd_prev - macd_now) / (p * 0.01) * 8, 15) if weakening else 0,
         bounded((vol - 1) * 10, 10) if weakening and vol > 1 else 0,
     ]
+
+    # EMA modes are deliberately tested separately:
+    # trend = persistent 10/21 ordering contributes a 10-point weighted factor;
+    # cross = only a fresh crossover contributes that factor;
+    # hybrid = trend state contributes to setup and a fresh cross to confirmation.
+    if ema_mode not in ('none', 'trend', 'cross', 'hybrid'):
+        raise ValueError(f'Unknown EMA mode: {ema_mode}')
+    if ema_mode == 'trend':
+        buy = [v * 0.9 for v in buy] + [ema_buy_factor]
+        sell = [v * 0.9 for v in sell] + [ema_sell_factor]
+    elif ema_mode == 'cross':
+        buy = [v * 0.9 for v in buy] + [10.0 if ema_cross_up else 0.0]
+        sell = [v * 0.9 for v in sell] + [10.0 if ema_cross_down else 0.0]
+    elif ema_mode == 'hybrid':
+        buy = [v * 0.9 for v in buy] + [ema_buy_factor]
+        sell = [v * 0.9 for v in sell] + [ema_sell_factor]
+
     buy_confirm = sell_confirm = 0.0
     if improving:
         buy_confirm += 30
@@ -224,10 +255,17 @@ def signal_scores(prices, volumes):
             buy_confirm += 10
         if weakening:
             sell_confirm += 10
+    if ema_mode in ('cross', 'hybrid'):
+        buy_confirm = buy_confirm * 0.85 + (15.0 if ema_cross_up else 0.0)
+        sell_confirm = sell_confirm * 0.85 + (15.0 if ema_cross_down else 0.0)
     return {
         "buy": min(100.0, sum(buy)), "sell": min(100.0, sum(sell)),
         "buy_confirmation": min(100.0, buy_confirm),
         "sell_confirmation": min(100.0, sell_confirm),
+        "ema10": ema10, "ema21": ema21,
+        "ema_bull": ema_bull, "ema_bear": ema_bear,
+        "ema_cross_up": ema_cross_up, "ema_cross_down": ema_cross_down,
+        "ema_spread_pct": ema_spread_pct,
     }
 
 
@@ -249,6 +287,8 @@ def main():
     parser.add_argument("--output-dir", default="backtest-output")
     parser.add_argument("--fee", type=float, default=FEE,
                         help="fee per side as decimal; default 0.001 = 0.10%%")
+    parser.add_argument("--ema-mode", choices=["none", "trend", "cross", "hybrid"],
+                        default="none", help="EMA 10/21 scoring experiment")
     args = parser.parse_args()
     if args.fee < 0 or args.fee >= 0.05:
         raise SystemExit("Fee must be between 0 and 5 percent per side.")
@@ -305,7 +345,7 @@ def main():
         hist = candles[lo:i + 1]
         prices = [c["close"] for c in hist]
         volumes = [c["volume"] for c in hist]
-        score = signal_scores(prices, volumes)
+        score = signal_scores(prices, volumes, args.ema_mode)
         if score is None:
             continue
         buy_signal = score["buy"] >= 70 and score["buy_confirmation"] >= 70
@@ -351,6 +391,11 @@ def main():
             "sell_score": round(score["sell"], 4),
             "buy_confirmation": round(score["buy_confirmation"], 4),
             "sell_confirmation": round(score["sell_confirmation"], 4),
+            "ema10": round(score["ema10"], 4),
+            "ema21": round(score["ema21"], 4),
+            "ema_state": "BULLISH" if score["ema_bull"] else ("BEARISH" if score["ema_bear"] else "NEUTRAL"),
+            "ema_cross": "BUY" if score["ema_cross_up"] else ("SELL" if score["ema_cross_down"] else ""),
+            "ema_spread_pct": round(score["ema_spread_pct"], 5),
             "executed_action_at_next_open": action,
             "execution_date": exec_bar["date"],
             "execution_open": exec_price,
@@ -400,7 +445,8 @@ def main():
     profit_factor = gross_wins / gross_losses if gross_losses else (None if not gross_wins else "infinite")
 
     report = {
-        "strategy": "BTC Radar 6.0 confirmed daily spot strategy",
+        "strategy": f"BTC Radar 6.0 confirmed daily spot strategy (EMA mode: {args.ema_mode})",
+        "ema_mode": args.ema_mode,
         "symbol": "BTCUSDT",
         "signal_timeframe": "1d",
         "requested_period_start": start_date.isoformat(),
@@ -410,6 +456,8 @@ def main():
         "signal_rules": {
             "entry": "BUY score >= 70 AND BUY confirmation >= 70",
             "exit": "SELL score >= 70 AND SELL confirmation >= 70",
+            "ema_mode": args.ema_mode,
+            "ema_rule": "EMA10 above EMA21 is bullish; EMA21 above EMA10 is bearish. Fresh crossovers are separately recorded.",
             "execution": "next daily candle open after completed signal candle",
             "shorting": False,
             "position_size": "100% of available equity per entry",
@@ -478,6 +526,7 @@ def main():
         "- Market: Binance Spot BTCUSDT, daily candles",
         "- Entry: BUY >= 70 and confirmation >= 70; next candle open",
         "- Exit: SELL >= 70 and confirmation >= 70; next candle open",
+        f"- EMA 10/21 mode: {args.ema_mode} (10 above 21 = bullish; 21 above 10 = bearish)",
         f"- Fees: {pct(fee):.2f}% per side; slippage not included",
         "- No shorting, no stop loss, full-equity position sizing",
         "- Incomplete daily candle is excluded from signal calculation",
