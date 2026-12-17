@@ -287,8 +287,8 @@ def main():
     parser.add_argument("--output-dir", default="backtest-output")
     parser.add_argument("--fee", type=float, default=FEE,
                         help="fee per side as decimal; default 0.001 = 0.10%%")
-    parser.add_argument("--ema-mode", choices=["none", "trend", "cross", "hybrid"],
-                        default="none", help="EMA 10/21 scoring experiment")
+    parser.add_argument("--ema-mode", choices=["none", "trend", "cross", "hybrid", "ema_cross", "trail3", "trail4", "trail5"],
+                        default="none", help="EMA 10/21 strategy experiment")
     args = parser.parse_args()
     if args.fee < 0 or args.fee >= 0.05:
         raise SystemExit("Fee must be between 0 and 5 percent per side.")
@@ -546,7 +546,7 @@ def main():
         f"- EMA 10/21 mode: {args.ema_mode} (10 above 21 = bullish; 21 above 10 = bearish)",
         f"- Close-based trailing exit: {pct(trailing_pct):.2f}% below highest close since entry (if enabled)",
         f"- Fees: {pct(fee):.2f}% per side; slippage not included",
-        "- No shorting, no stop loss, full-equity position sizing",
+        "- No shorting; full-equity position sizing; optional close-based trailing exit as specified above",
         "- Incomplete daily candle is excluded from signal calculation",
         "",
         "| Metric | BTC Radar 6.0 | Buy & Hold |",
