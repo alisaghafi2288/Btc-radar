@@ -1004,7 +1004,7 @@ class _HomeState extends State<Home> {
     ];
     final values = cciSeries(typical);
     if (values.isEmpty) {
-      return card(const Text('CCI (20)\\nWaiting for daily data...'));
+      return card(const Text('CCI (20)\nWaiting for daily data...'));
     }
     final current = values.last;
     final visible = values.length > 60
@@ -1214,10 +1214,10 @@ class _HomeState extends State<Home> {
               cciPanel(),
               const SizedBox(height: 12),
               card(const Text(
-                  'SIGNAL RULES\\n\\n'
-                  'BUY SETUP: independent score from 0 to 100; higher means stronger potential bottom / rebound conditions.\\n'
-                  'SELL SETUP: independent score from 0 to 100; higher means stronger potential top / downside-risk conditions.\\n'
-                  'CONFIRMATION: separate 0 to 100 score measuring whether price and momentum support that direction.\\n\\n'
+                  'SIGNAL RULES\n\n'
+                  'BUY SETUP: independent score from 0 to 100; higher means stronger potential bottom / rebound conditions.\n'
+                  'SELL SETUP: independent score from 0 to 100; higher means stronger potential top / downside-risk conditions.\n'
+                  'CONFIRMATION: separate 0 to 100 score measuring whether price and momentum support that direction.\n\n'
                   'A setup score is not a probability and is not an entry instruction by itself. A strong setup without confirmation remains a watch. Buy and sell scores are not mathematical opposites and can both be low or elevated. Scores use daily market data including the current live candle. On-chain and ETF flow factors are not included.',
                   style: TextStyle(height: 1.5))),
               const SizedBox(height: 12),
