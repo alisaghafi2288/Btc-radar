@@ -417,6 +417,7 @@ List<double?> stochKAligned(List<double> prices) {
 List<int> _pricePivots(List<double> values, bool highs) {
   const radius = 2;
   final out = <int>[];
+  // Confirmed historical pivots require candles on both sides.
   for (int i = radius; i < values.length - radius; i++) {
     bool pivot = true;
     for (int j = i - radius; j <= i + radius; j++) {
@@ -428,17 +429,33 @@ List<int> _pricePivots(List<double> values, bool highs) {
     }
     if (pivot) out.add(i);
   }
+  // Treat the current live candle as a provisional pivot candidate using
+  // the two candles immediately before it. This can change until candle close.
+  final live = values.length - 1;
+  if (live >= radius) {
+    bool provisional = true;
+    for (int j = live - radius; j < live; j++) {
+      if (highs ? values[live] <= values[j] : values[live] >= values[j]) {
+        provisional = false;
+        break;
+      }
+    }
+    if (provisional) out.add(live);
+  }
   return out;
 }
 
 int? _nearestOscillatorPivot(List<double?> values, int around, bool highs) {
   int? best;
   double? bestDistance;
-  for (int i = math.max(2, around - 3).toInt(); i <= math.min(values.length - 3, around + 3).toInt(); i++) {
+  for (int i = math.max(2, around - 3).toInt(); i <= math.min(values.length - 1, around + 3).toInt(); i++) {
     final v = values[i];
     if (v == null) continue;
     bool pivot = true;
-    for (int j = i - 2; j <= i + 2; j++) {
+    final isLive = i == values.length - 1;
+    final left = math.max(0, i - 2).toInt();
+    final right = isLive ? i : math.min(values.length - 1, i + 2).toInt();
+    for (int j = left; j <= right; j++) {
       if (j == i) continue;
       final other = values[j];
       if (other == null || (highs ? v <= other : v >= other)) {
@@ -997,7 +1014,7 @@ class _HomeState extends State<Home> {
         }),
       ],
       const SizedBox(height: 6),
-      const Text('Live daily candle is included in divergence inputs; the newest pivot stays provisional until later candles confirm it.',
+      const Text('Divergence checks include the live candle as a provisional swing candidate; signals may change before the daily close.',
           style: TextStyle(color: Colors.white38, fontSize: 10)),
     ]));
   }
