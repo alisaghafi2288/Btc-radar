@@ -198,13 +198,15 @@ class SignalFactor {
 class SignalScores {
   final double buyScore, sellScore, buyConfirmation, sellConfirmation;
   final List<SignalFactor> buyFactors, sellFactors;
-  final double ema10, ema21;
-  final bool emaCrossUp, emaCrossDown;
+  final double ema10, ema21, emaBuyScore, emaSellScore, emaTrailingStop;
+  final bool emaCrossUp, emaCrossDown, emaTrailingExit;
   const SignalScores({
     required this.buyScore, required this.sellScore,
     required this.buyConfirmation, required this.sellConfirmation,
     required this.buyFactors, required this.sellFactors,
     required this.ema10, required this.ema21,
+    required this.emaBuyScore, required this.emaSellScore,
+    required this.emaTrailingStop, required this.emaTrailingExit,
     required this.emaCrossUp, required this.emaCrossDown,
   });
 }
@@ -221,7 +223,9 @@ SignalScores signalScores(List<double> prices, List<double> volumes) {
     return const SignalScores(buyScore: 0, sellScore: 0,
       buyConfirmation: 0, sellConfirmation: 0,
       buyFactors: [], sellFactors: [],
-      ema10: 0, ema21: 0, emaCrossUp: false, emaCrossDown: false);
+      ema10: 0, ema21: 0, emaBuyScore: 0, emaSellScore: 0,
+      emaTrailingStop: 0, emaTrailingExit: false,
+      emaCrossUp: false, emaCrossDown: false);
   }
   final p = prices.last;
   final s20 = sma(prices, 20), s50 = sma(prices, 50), s200 = sma(prices, 200);
@@ -255,8 +259,24 @@ SignalScores signalScores(List<double> prices, List<double> volumes) {
       ema10Series[ema10Series.length - 2] >= ema21Series[ema21Series.length - 2] &&
       emaBear;
   final emaSpreadPct = ema21 == 0 ? 0.0 : (ema10 / ema21 - 1) * 100;
-  final emaBuyFactor = _bounded(math.max(0.0, emaSpreadPct) / .75 * 10, 10);
-  final emaSellFactor = _bounded(math.max(0.0, -emaSpreadPct) / .75 * 10, 10);
+  final emaBuyScore = _bounded(emaSpreadPct / .75 * 100, 100);
+  final emaSellScore = _bounded(-emaSpreadPct / .75 * 100, 100);
+  // Close-based 4% trailing exit from the highest close since the latest
+  // bullish EMA cross. This is independent of the mean-reversion setup scores.
+  var lastCrossUpIndex = -1;
+  for (var i = 1; i < ema10Series.length; i++) {
+    if (ema10Series[i - 1] <= ema21Series[i - 1] &&
+        ema10Series[i] > ema21Series[i]) {
+      lastCrossUpIndex = i;
+    }
+  }
+  var emaTrailingStop = 0.0;
+  var emaTrailingExit = false;
+  if (lastCrossUpIndex >= 0) {
+    final peakSinceCross = prices.sublist(lastCrossUpIndex).reduce(math.max);
+    emaTrailingStop = peakSinceCross * .96;
+    emaTrailingExit = prices.last <= emaTrailingStop;
+  }
 
   // Independent setup scores. Neither is calculated as 100 minus the other.
   final buy = <SignalFactor>[
@@ -282,18 +302,6 @@ SignalScores signalScores(List<double> prices, List<double> volumes) {
       weakening && vol > 1 ? _bounded((vol - 1) * 10, 10) : 0),
   ];
 
-  // EMA 10/21 trend is a 10% weighted component. The existing factors are
-  // scaled to 90%, preserving the 0–100 score range and their relative weights.
-  // A fresh crossover is separate: it contributes 15% of confirmation.
-  for (var i = 0; i < buy.length; i++) {
-    buy[i] = SignalFactor(buy[i].label, buy[i].score * .9);
-    sell[i] = SignalFactor(sell[i].label, sell[i].score * .9);
-  }
-  buy.add(SignalFactor('EMA 10/21 trend (10 above 21 = bullish)',
-      emaBuyFactor));
-  sell.add(SignalFactor('EMA 10/21 trend (21 above 10 = bearish)',
-      emaSellFactor));
-
   // Confirmation is independent of setup strength and measures directional
   // follow-through from MACD, RSI, price vs SMA20, Stoch RSI and volume.
   double buyConfirm = 0, sellConfirm = 0;
@@ -312,15 +320,14 @@ SignalScores signalScores(List<double> prices, List<double> volumes) {
     if (improving) buyConfirm += 10;
     if (weakening) sellConfirm += 10;
   }
-  buyConfirm = buyConfirm * .85 + (emaCrossUp ? 15 : 0);
-  sellConfirm = sellConfirm * .85 + (emaCrossDown ? 15 : 0);
-
   return SignalScores(
     buyScore: _factorTotal(buy), sellScore: _factorTotal(sell),
     buyConfirmation: buyConfirm.clamp(0, 100).toDouble(),
     sellConfirmation: sellConfirm.clamp(0, 100).toDouble(),
     buyFactors: buy, sellFactors: sell,
     ema10: ema10, ema21: ema21,
+    emaBuyScore: emaBuyScore, emaSellScore: emaSellScore,
+    emaTrailingStop: emaTrailingStop, emaTrailingExit: emaTrailingExit,
     emaCrossUp: emaCrossUp, emaCrossDown: emaCrossDown);
 }
 
@@ -1216,9 +1223,13 @@ class _HomeState extends State<Home> {
                 const SizedBox(height: 10),
                 Text('EMA 10: ${usd(emaSeries(m!.analysisPrices, 10).last)}'),
                 Text('EMA 21: ${usd(emaSeries(m!.analysisPrices, 21).last)}'),
-                Text('EMA 10/21: ${emaSeries(m!.analysisPrices, 10).last > emaSeries(m!.analysisPrices, 21).last ? 'BULLISH (10 ABOVE 21)' : 'BEARISH (21 ABOVE 10)'}'),
-                if (signals?.emaCrossUp == true) const Text('Fresh EMA CROSS UP: BUY confirmation', style: TextStyle(color: Colors.greenAccent)),
-                if (signals?.emaCrossDown == true) const Text('Fresh EMA CROSS DOWN: SELL confirmation', style: TextStyle(color: Colors.redAccent)),
+                Text('EMA 10/21: ${signals!.ema10 > signals.ema21 ? 'BULLISH (10 ABOVE 21)' : 'BEARISH (21 ABOVE 10)'}'),
+                Text('EMA BUY TREND SCORE: ${signals.emaBuyScore.toStringAsFixed(0)}/100'),
+                Text('EMA SELL TREND SCORE: ${signals.emaSellScore.toStringAsFixed(0)}/100'),
+                if (signals.emaCrossUp) const Text('FRESH EMA CROSS UP: BUY SIGNAL', style: TextStyle(color: Colors.greenAccent)),
+                if (signals.emaCrossDown) const Text('FRESH EMA CROSS DOWN: SELL SIGNAL', style: TextStyle(color: Colors.redAccent)),
+                if (signals.emaTrailingStop > 0) Text('EMA 4% trailing exit level: ${usd(signals.emaTrailingStop)}'),
+                if (signals.emaTrailingExit) const Text('EMA TRAILING EXIT TRIGGERED', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
                 Text('50D SMA: ${usd(sma(m!.analysisPrices, 50))}'),
                 Text('200D SMA: ${usd(sma(m!.analysisPrices, 200))}'),
                 Text('RSI(14): ${rsi(m!.analysisPrices, 14).toStringAsFixed(1)}'),
@@ -1258,7 +1269,7 @@ class _HomeState extends State<Home> {
                   'BUY SETUP: independent score from 0 to 100; higher means stronger potential bottom / rebound conditions.\n'
                   'SELL SETUP: independent score from 0 to 100; higher means stronger potential top / downside-risk conditions.\n'
                   'CONFIRMATION: separate 0 to 100 score measuring whether price and momentum support that direction.\n'
-                  'EMA 10/21: EMA 10 above EMA 21 supports BUY; EMA 21 above EMA 10 supports SELL. A fresh crossover contributes extra directional confirmation.\n\n'
+                  'EMA TREND STRATEGY: EMA 10 above EMA 21 gives a separate BUY trend score; EMA 21 above EMA 10 gives a separate SELL trend score. Fresh crosses are independent trend signals. A close-based 4% trailing exit is measured from the highest close since the latest bullish cross. EMA is kept separate from mean-reversion setup scores.\n\n'
                   'A setup score is not a probability and is not an entry instruction by itself. A strong setup without confirmation remains a watch. Buy and sell scores are not mathematical opposites and can both be low or elevated. Scores use daily market data including the current live candle. On-chain and ETF flow factors are not included.',
                   style: TextStyle(height: 1.5))),
               const SizedBox(height: 12),
