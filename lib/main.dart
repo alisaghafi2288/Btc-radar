@@ -1205,7 +1205,7 @@ class _HomeState extends State<Home> {
                         fontWeight: FontWeight.bold))
               ])),
               const SizedBox(height: 12),
-              if (signals?.buyFactors.isNotEmpty ?? false) ...[
+              if (signals != null && signals.buyFactors.isNotEmpty) ...[
                 signalCard('BUY SETUP', signals.buyScore, signals.buyConfirmation, true),
                 const SizedBox(height: 12),
                 signalCard('SELL / TOP-RISK SETUP', signals.sellScore, signals.sellConfirmation, false),
@@ -1241,18 +1241,18 @@ class _HomeState extends State<Home> {
                 Text('Volume trend (7d/30d): ${volumeTrend(m!.analysisVolumes).toStringAsFixed(2)}x'),
                 Text('Bollinger position: ${(bollingerPosition(m!.analysisPrices, 20) * 100).toStringAsFixed(0)}%'),
               ])),
-              if (signals != null && signals.buyFactors.isNotEmpty) ...[
+              if (signals?.buyFactors.isNotEmpty ?? false) ...[
                 const SizedBox(height: 12),
                 card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   const Text('BUY SCORE BREAKDOWN', style: TextStyle(letterSpacing: 1.5, fontSize: 12)),
                   const SizedBox(height: 8),
-                  for (final factor in signals.buyFactors) factorScoreRow(factor),
+                  for (final factor in signals!.buyFactors) factorScoreRow(factor),
                 ])),
                 const SizedBox(height: 12),
                 card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   const Text('SELL SCORE BREAKDOWN', style: TextStyle(letterSpacing: 1.5, fontSize: 12)),
                   const SizedBox(height: 8),
-                  for (final factor in signals.sellFactors) factorScoreRow(factor),
+                  for (final factor in signals!.sellFactors) factorScoreRow(factor),
                 ])),
               ],
               const SizedBox(height: 12),
