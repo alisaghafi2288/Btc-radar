@@ -27,6 +27,7 @@ jobs:
           python3 tools/backtest_18m.py --ema-mode none --output-dir backtest-output/none
           python3 tools/backtest_18m.py --ema-mode ema_cross --output-dir backtest-output/ema_cross
           python3 tools/backtest_18m.py --ema-mode trail3 --output-dir backtest-output/trail3
+          python3 tools/backtest_18m.py --ema-mode trail35 --output-dir backtest-output/trail35
           python3 tools/backtest_18m.py --ema-mode trail4 --output-dir backtest-output/trail4
           python3 tools/backtest_18m.py --ema-mode trail5 --output-dir backtest-output/trail5
           python3 tools/summarize_ema_backtests.py
@@ -35,6 +36,7 @@ jobs:
           python3 tools/backtest_18m.py --start-date 2023-12-17 --end-date 2025-06-16 --ema-mode ema_cross --output-dir backtest-output/oos_early/ema_cross
           python3 tools/backtest_18m.py --start-date 2023-12-17 --end-date 2025-06-16 --ema-mode trail4 --output-dir backtest-output/oos_early/trail4
           python3 tools/backtest_18m.py --start-date 2023-12-17 --end-date 2025-06-16 --ema-mode trail3 --output-dir backtest-output/oos_early/trail3
+          python3 tools/backtest_18m.py --start-date 2023-12-17 --end-date 2025-06-16 --ema-mode trail35 --output-dir backtest-output/oos_early/trail35
           python3 tools/backtest_18m.py --start-date 2023-12-17 --end-date 2025-06-16 --ema-mode trail5 --output-dir backtest-output/oos_early/trail5
 
       - name: Upload backtest report and raw results
