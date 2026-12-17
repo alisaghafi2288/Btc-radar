@@ -252,8 +252,8 @@ class Api {
         .replaceAll('&nbsp;', ' ')
         .replaceAll('&amp;', '&')
         .replaceAll(RegExp(r'\s+'), ' ');
-    final waveMatch = RegExp(r'Daily\\s+Wave\\s+([A-C0-9]+)\\s+(up|down)', caseSensitive: false).firstMatch(page);
-    final checkedMatch = RegExp(r'Checked\\s+(\\d{1,2}\\s+\\w+\\s+\\d{4},\\s+\\d{2}:\\d{2}\\s+UTC)', caseSensitive: false).firstMatch(page);
+    final waveMatch = RegExp(r'Daily\${ch}+Wave\${ch}+([A-C0-9]+)\${ch}+(up|down)', caseSensitive: false).firstMatch(page);
+    final checkedMatch = RegExp(r'Checked\${ch}+(\${ch}{1,2}\${ch}+\${ch}+\${ch}+\${ch}{4},\${ch}+\${ch}{2}:\${ch}{2}\${ch}+UTC)', caseSensitive: false).firstMatch(page);
     if (waveMatch == null || checkedMatch == null) {
       throw Exception('Could not read the daily wave count or its update time from ElliottCount.');
     }
