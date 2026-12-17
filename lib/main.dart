@@ -591,10 +591,12 @@ class _HomeState extends State<Home> {
       final results = await Future.wait([api.load(), api.loadCloses(interval)]);
       final latest = results[0] as Market;
       final latestStochPrices = results[1] as List<double>;
-      if (mounted) setState(() {
-        m = latest;
-        if (selectedInterval == interval) stochPrices = latestStochPrices;
-      });
+      if (mounted) {
+        setState(() {
+          m = latest;
+          if (selectedInterval == interval) stochPrices = latestStochPrices;
+        });
+      }
     } catch (_) {
       // Keep the last valid chart and live candle visible during brief outages.
     } finally {
