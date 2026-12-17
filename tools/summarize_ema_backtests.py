@@ -12,7 +12,7 @@ for mode in modes:
     reports[mode] = json.loads(path.read_text(encoding="utf-8"))
 
 lines = [
-    "# BTC Radar 6.0 — EMA 10/21 comparison",
+    "# BTC Radar 6.1 — EMA 10/21 comparison",
     "",
     "All variants use the same Binance BTCUSDT daily data, 18-month window,",
     "730-day warm-up, 0.10% fee per side and next-day-open execution.",
