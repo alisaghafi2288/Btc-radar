@@ -79,10 +79,3 @@ jobs:
           name: btc-radar-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
-
-      - name: Upload 18-month backtest report
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: btc-radar-18m-backtest
-          path: backtest-output/
-          if-no-files-found: error
