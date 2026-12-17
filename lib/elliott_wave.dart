@@ -259,21 +259,15 @@ class ElliottWavePanel extends StatelessWidget {
     var displayLabels=<String>[...(primaryForDisplay?.labels??[])];
     String currentPosition='Unconfirmed — no complete rule-valid parent count.';
     String subwavePosition='Lower-degree subdivision not confirmed.';
-    String activeParent='Unconfirmed';
     if(primaryForDisplay!=null && displayPivots.isNotEmpty){
       final isFullCycle=primaryForDisplay.name=='Complete impulse 1–5 + correction';
-      final completedCorrectionLegs=math.max(0,displayLabels.length-6);
+      final completedCorrectionLegs=math.max(0,displayLabels.length-6).toInt();
       const correctionNames=['A','B','C','D','E'];
       if(isFullCycle && completedCorrectionLegs<correctionNames.length){
-        activeParent='Wave ${correctionNames[completedCorrectionLegs]}';
-        currentPosition='$activeParent developing (provisional)';
+        currentPosition='Wave ${correctionNames[completedCorrectionLegs]} developing (provisional)';
       }else if(isFullCycle){
-        activeParent='Post-correction / next higher degree';
         currentPosition='A–B–C–D–E pivots detected; next higher-degree position unconfirmed';
       }else{
-        activeParent=primaryForDisplay.labels.isNotEmpty
-            ?'Latest detected ${primaryForDisplay.labels.last} leg'
-            :'Parent wave unconfirmed';
         currentPosition='Current daily leg is marked NOW; parent degree is not fully confirmed';
       }
 
