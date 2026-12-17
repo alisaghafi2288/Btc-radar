@@ -176,14 +176,23 @@ ScoreBreakdown radarScore(List<double> x, List<double> v) {
   final bbPos = bollingerPosition(x, 20);
 
   double base = 50;
-  final trendComp = ( (-(p / s200 - 1) * 55).clamp(-22, 22) + (-(p / s50 - 1) * 18).clamp(-10, 10) ).toDouble();
-  final rsiComp = ((50 - rr) * .42).clamp(-15, 15).toDouble();
-  final ddComp = ((-dd - .15) * 22).clamp(-8, 10).toDouble();
-  // MACD: negative histogram (bearish momentum) pushes score down (buy side), positive pushes up
-  final macdComp = (-(m.hist / (p * 0.01)) * 6).clamp(-8.0, 8.0).toDouble();
-  // Volume trend: rising volume on the move amplifies whichever direction we're leaning
-  final volComp = ((volT - 1) * 10).clamp(-6.0, 6.0).toDouble();
-  // Bollinger: near lower band pulls score down (buy zone), near upper band pushes up
+  // Score semantics: 0 = strongest bottom/accumulation bias; 100 = strongest
+  // overheated/top-risk bias. Every component below follows that same direction.
+  // Trading above long/medium moving averages raises top-risk; trading below lowers it.
+  final trendComp = (((p / s200 - 1) * 55).clamp(-22, 22) +
+      ((p / s50 - 1) * 18).clamp(-10, 10)).toDouble();
+  // High RSI is an overbought/top-risk condition; low RSI lowers the score.
+  final rsiComp = ((rr - 50) * .42).clamp(-15, 15).toDouble();
+  // Near the yearly high raises top-risk; a deep drawdown lowers it.
+  final ddComp = ((dd + .15) * 22).clamp(-8, 10).toDouble();
+  // Positive MACD histogram raises top-risk; negative momentum lowers it.
+  final macdComp = ((m.hist / (p * 0.01)) * 6).clamp(-8.0, 8.0).toDouble();
+  // Volume is confirmation, not direction by itself. Expansion amplifies the
+  // sign of MACD momentum rather than blindly pushing every market higher.
+  final momentumDirection = m.hist == 0 ? 0.0 : m.hist.sign;
+  final volComp = ((volT - 1) * 6 * momentumDirection)
+      .clamp(-6.0, 6.0).toDouble();
+  // Near the lower Bollinger band lowers top-risk; near the upper band raises it.
   final bbComp = ((bbPos - 0.5) * 20).clamp(-10.0, 10.0).toDouble();
 
   double s = base + trendComp + rsiComp + ddComp + macdComp + volComp + bbComp;
@@ -232,7 +241,11 @@ class Api {
       throw Exception('Stoch RSI data error: HTTP ${response.statusCode}');
     }
     final candles = jsonDecode(response.body) as List;
-    return candles.map((c) {
+    final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+    // Binance includes the still-forming candle. Exclude it so indicator
+    // readings and signals are based only on completed candles.
+    final closed = candles.where((c) => (c[6] as num).toInt() < nowMs).toList();
+    return closed.map((c) {
       final value = c[4];
       return value is num ? value.toDouble() : double.parse(value.toString());
     }).toList();
@@ -277,9 +290,15 @@ class Api {
     }
 
     final ticker = jsonDecode(results[0].body) as Map<String, dynamic>;
-    final candles = jsonDecode(results[1].body) as List;
+    final rawCandles = jsonDecode(results[1].body) as List;
+    final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+    // Use completed daily candles for all chart studies and signal logic.
+    // The live ticker price remains displayed separately at the top.
+    final candles = rawCandles
+        .where((c) => (c[6] as num).toInt() < nowMs)
+        .toList();
     if (candles.isEmpty) {
-      throw Exception('Binance returned no daily candle data.');
+      throw Exception('Binance returned no completed daily candles.');
     }
 
     double parseNumber(dynamic value) {
