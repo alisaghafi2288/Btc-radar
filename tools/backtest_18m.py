@@ -289,17 +289,29 @@ def main():
                         help="fee per side as decimal; default 0.001 = 0.10%%")
     parser.add_argument("--ema-mode", choices=["none", "trend", "cross", "hybrid", "ema_cross", "trail3", "trail4", "trail5"],
                         default="none", help="EMA 10/21 strategy experiment")
+    parser.add_argument("--start-date", help="Optional UTC test start date YYYY-MM-DD")
+    parser.add_argument("--end-date", help="Optional UTC test end date YYYY-MM-DD")
     args = parser.parse_args()
     if args.fee < 0 or args.fee >= 0.05:
         raise SystemExit("Fee must be between 0 and 5 percent per side.")
 
     now = datetime.now(timezone.utc)
-    start_date = subtract_months(now.date(), 18)
+    start_date = datetime.strptime(args.start_date, "%Y-%m-%d").date() if args.start_date else subtract_months(now.date(), 18)
+    end_date = datetime.strptime(args.end_date, "%Y-%m-%d").date() if args.end_date else now.date()
+    if end_date < start_date:
+        raise SystemExit("--end-date must be on or after --start-date")
     warmup_date = start_date - timedelta(days=730)
     start_ms = int(datetime(warmup_date.year, warmup_date.month, warmup_date.day,
                              tzinfo=timezone.utc).timestamp() * 1000)
-    end_ms = int(now.timestamp() * 1000)
-    raw = fetch_klines(start_ms, end_ms)
+    if args.end_date:
+        # Exclusive next-midnight cutoff for completion checks; Binance endTime is inclusive.
+        end_ms = int(datetime(end_date.year, end_date.month, end_date.day,
+                              tzinfo=timezone.utc).timestamp() * 1000) + BAR_MS
+        query_end_ms = end_ms - 1
+    else:
+        end_ms = int(now.timestamp() * 1000)
+        query_end_ms = end_ms
+    raw = fetch_klines(start_ms, query_end_ms)
     candles = []
     for row in raw:
         opened, closed = int(row[0]), int(row[6])
@@ -477,6 +489,7 @@ def main():
         "requested_period_start": start_date.isoformat(),
         "first_execution_date": candles[start_idx + 1]["date"],
         "last_mark_date": final_bar["date"],
+        "requested_period_end": end_date.isoformat(),
         "data_as_of_utc": now.isoformat(),
         "signal_rules": {
             "entry": entry_rule,
