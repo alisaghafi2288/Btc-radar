@@ -252,34 +252,60 @@ class ElliottWavePanel extends StatelessWidget {
     final h4=_closePivots(fourHourCloses),h1=_closePivots(oneHourCloses);
     final fullCycles=_scanFullCycles(p,h4,h1);
     final candidates=fullCycles.isNotEmpty?fullCycles:_scan(p,h4,h1);
-    // Always carry the latest DAILY close into the displayed count. The last
-    // confirmed ZigZag pivot can lag the live candle, so show the active leg
-    // explicitly as provisional instead of leaving the count in the past.
+    // The active count is anchored to the latest DAILY candle, not merely
+    // the last confirmed ZigZag pivot. A live leg is provisional by definition.
     final primaryForDisplay=candidates.isEmpty?null:candidates.first;
     var displayPivots=<_Pivot>[...(primaryForDisplay?.pivots??[])];
     var displayLabels=<String>[...(primaryForDisplay?.labels??[])];
-    String currentPosition='No rule-valid count; current wave is unconfirmed.';
+    String currentPosition='Unconfirmed — no complete rule-valid parent count.';
+    String subwavePosition='Lower-degree subdivision not confirmed.';
+    String activeParent='Unconfirmed';
     if(primaryForDisplay!=null && displayPivots.isNotEmpty){
       final isFullCycle=primaryForDisplay.name=='Complete impulse 1–5 + correction';
-      final correctionLegs=math.max(0,displayLabels.length-6);
-      const nextCorrectionLabels=['A','B','C','D','E'];
-      final active=correctionLegs<nextCorrectionLabels.length
-          ?nextCorrectionLabels[correctionLegs]:'next-degree leg';
-      currentPosition=isFullCycle
-          ?(correctionLegs<nextCorrectionLabels.length
-              ?'Wave $active developing — latest daily candle'
-              :'Correction A–E detected; next higher-degree leg is unconfirmed')
-          :'Latest daily candle marked NOW; complete-cycle wave degree is unconfirmed';
+      final completedCorrectionLegs=math.max(0,displayLabels.length-6);
+      const correctionNames=['A','B','C','D','E'];
+      if(isFullCycle && completedCorrectionLegs<correctionNames.length){
+        activeParent='Wave ${correctionNames[completedCorrectionLegs]}';
+        currentPosition='$activeParent developing (provisional)';
+      }else if(isFullCycle){
+        activeParent='Post-correction / next higher degree';
+        currentPosition='A–B–C–D–E pivots detected; next higher-degree position unconfirmed';
+      }else{
+        activeParent=primaryForDisplay.labels.isNotEmpty
+            ?'Latest detected ${primaryForDisplay.labels.last} leg'
+            :'Parent wave unconfirmed';
+        currentPosition='Current daily leg is marked NOW; parent degree is not fully confirmed';
+      }
+
+      // Count smaller daily swings inside the active parent leg. This is a
+      // subdivision candidate, never presented as a confirmed 1–5 count.
+      final parentStart=displayPivots.last.i.clamp(0,closes.length-1);
+      final lowerStart=math.max(0,parentStart-120);
+      final lower=_zigzag(highs.sublist(lowerStart),lows.sublist(lowerStart),
+          reversal:.012,minBars:2);
+      final lowerPivots=lower.map((v)=>_Pivot(v.i+lowerStart,v.p,v.high))
+          .where((v)=>v.i>=parentStart).toList();
+      final completedLower=math.max(0,lowerPivots.length-1);
+      const roman=['i','ii','iii','iv','v'];
+      final subIndex=completedLower.clamp(0,4);
+      subwavePosition=lowerPivots.length<2
+          ?'Lower degree: insufficient confirmed daily swings'
+          : 'Possible subwave (${roman[subIndex]}) developing — provisional; internal structure needs validation';
+
+      // Always put the final daily close on the plotted path. Do not assign a
+      // numbered wave when the parent count itself is not structurally valid.
       final last=displayPivots.last;
       if(last.i==closes.length-1){
         displayPivots[displayPivots.length-1]=_Pivot(last.i,closes.last,last.high);
-        if(displayLabels.isNotEmpty)displayLabels[displayLabels.length-1]=displayLabels.last+' NOW';
-        currentPosition='Latest daily candle is at the most recent wave pivot';
+        if(displayLabels.isNotEmpty)displayLabels[displayLabels.length-1]='${displayLabels.last} NOW';
       }else{
-        final currentIsHigh=closes.last>last.p;
-        displayPivots.add(_Pivot(closes.length-1,closes.last,currentIsHigh));
-        displayLabels.add((isFullCycle?'$active':'CURRENT')+' NOW');
+        displayPivots.add(_Pivot(closes.length-1,closes.last,closes.last>=last.p));
+        displayLabels.add('NOW');
       }
+    }else{
+      // Even when no Elliott structure passes, the latest candle remains visible.
+      displayPivots=[_Pivot(closes.length-1,closes.last,closes.last>=closes[closes.length-2])];
+      displayLabels=['NOW — unconfirmed'];
     }
     final bars=<CandlestickSpot>[for(int i=start;i<closes.length;i++)CandlestickSpot(x:(i-start).toDouble(),open:opens[i],high:highs[i],low:lows[i],close:closes[i])];
     final lo=bars.map((v)=>v.low).reduce(math.min),hi=bars.map((v)=>v.high).reduce(math.max),span=math.max(1.0,hi-lo).toDouble();
@@ -290,8 +316,9 @@ class ElliottWavePanel extends StatelessWidget {
       Text(primary==null?'NO RULE-VALID COUNT FOUND':'PRIMARY: ${primary.name} • ${primary.dir}',style:const TextStyle(fontWeight:FontWeight.w900,color:Color(0xffffd166))),
       Text('DAILY history: ${closes.length} candles • Daily pivots: ${p.length} • 4H/1H: validation context only',style:const TextStyle(color:Colors.white60,fontSize:10)),
       const SizedBox(height:5),
-      Text('CURRENT POSITION: $currentPosition',style:const TextStyle(color:Color(0xff42d9f5),fontSize:12,fontWeight:FontWeight.w900)),
-      const Text('NOW marker is the latest DAILY close; its active wave remains provisional until the next pivot confirms.',style:TextStyle(color:Colors.white54,fontSize:10)),
+      Text('CURRENT DAILY POSITION: $currentPosition',style:const TextStyle(color:Color(0xff42d9f5),fontSize:12,fontWeight:FontWeight.w900)),
+      Text('SUBWAVE: $subwavePosition',style:const TextStyle(color:Color(0xffffd166),fontSize:11,fontWeight:FontWeight.w700)),
+      const Text('NOW is always the latest available DAILY candle. Numbered subwaves are provisional until their internal structure validates.',style:TextStyle(color:Colors.white54,fontSize:10)),
       const SizedBox(height:10),
       SizedBox(height:240,child:Stack(children:[
         Positioned.fill(child:CandlestickChart(CandlestickChartData(candlestickSpots:bars,minX:0,maxX:math.max(1,bars.length-1).toDouble(),minY:lo-span*.07,maxY:hi+span*.07,gridData:const FlGridData(show:false),titlesData:const FlTitlesData(show:false),borderData:FlBorderData(show:false),candlestickTouchData:CandlestickTouchData(enabled:true,touchTooltipData:CandlestickTouchTooltipData(fitInsideHorizontally:true,fitInsideVertically:true))))),
