@@ -311,7 +311,7 @@ class ElliottWavePanel extends StatelessWidget {
     final lo=bars.map((v)=>v.low).reduce(math.min),hi=bars.map((v)=>v.high).reduce(math.max),span=math.max(1.0,hi-lo).toDouble();
     final primary=candidates.isEmpty?null:candidates.first;
     return Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      const Text('ELLIOTT WAVE — DAILY COMPLETE CYCLE',style:TextStyle(fontSize:12,letterSpacing:1.0,fontWeight:FontWeight.bold)),
+      const Text('ELLIOTT WAVE — CURRENT DAILY POSITION',style:TextStyle(fontSize:12,letterSpacing:1.0,fontWeight:FontWeight.bold)),
       const SizedBox(height:6),
       Text(primary==null?'NO RULE-VALID COUNT FOUND':'PRIMARY: ${primary.name} • ${primary.dir}',style:const TextStyle(fontWeight:FontWeight.w900,color:Color(0xffffd166))),
       Text('DAILY history: ${closes.length} candles • Daily pivots: ${p.length} • 4H/1H: validation context only',style:const TextStyle(color:Colors.white60,fontSize:10)),
