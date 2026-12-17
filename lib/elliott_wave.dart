@@ -250,7 +250,8 @@ class ElliottWavePanel extends StatelessWidget {
     final raw=_zigzag(highs.sublist(start),lows.sublist(start));
     final p=raw.map((v)=>_Pivot(v.i+start,v.p,v.high)).toList();
     final h4=_closePivots(fourHourCloses),h1=_closePivots(oneHourCloses);
-    final fullCycles=_scanFullCycles(p,h4,h1);\n    final candidates=fullCycles.isNotEmpty?fullCycles:_scan(p,h4,h1);
+    final fullCycles=_scanFullCycles(p,h4,h1);
+    final candidates=fullCycles.isNotEmpty?fullCycles:_scan(p,h4,h1);
     final bars=<CandlestickSpot>[for(int i=start;i<closes.length;i++)CandlestickSpot(x:(i-start).toDouble(),open:opens[i],high:highs[i],low:lows[i],close:closes[i])];
     final lo=bars.map((v)=>v.low).reduce(math.min),hi=bars.map((v)=>v.high).reduce(math.max),span=math.max(1.0,hi-lo).toDouble();
     final primary=candidates.isEmpty?null:candidates.first;
