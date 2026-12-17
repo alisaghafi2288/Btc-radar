@@ -67,6 +67,9 @@ jobs:
       - name: Run unit tests
         run: flutter test
 
+      - name: Validate backtest script syntax
+        run: python3 -m py_compile tools/backtest_18m.py
+
       - name: Run 18-month BTC Radar backtest
         run: python3 tools/backtest_18m.py --output-dir backtest-output
 
