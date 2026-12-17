@@ -48,7 +48,7 @@ class ElliottWavePanel extends StatelessWidget {
       final kind=flatC?'FLAT':'ZIGZAG';
       final trend=down?'DOWN':'UP';
       return _WaveCount(p,['0','A','B','C'],'CORRECTIVE',
-       '$kind correction candidate ($trend): B retracement \${(bRatio*100).toStringAsFixed(0)}%, C/A length \${(cRatio*100).toStringAsFixed(0)}%. Swing-level check only; internal 3-3-5 / 5-3-5 subdivisions need lower-degree data.',
+       '$kind correction candidate ($trend): B retracement ${(bRatio*100).toStringAsFixed(0)}%, C/A length ${(cRatio*100).toStringAsFixed(0)}%. Swing-level check only; internal 3-3-5 / 5-3-5 subdivisions need lower-degree data.',
        p.first.price);
      }
     }
@@ -84,7 +84,7 @@ class ElliottWavePanel extends StatelessWidget {
     Positioned.fill(child:CandlestickChart(CandlestickChartData(candlestickSpots:bars,minX:0,maxX:math.max(1,bars.length-1).toDouble(),minY:lo-span*.07,maxY:hi+span*.07,gridData:const FlGridData(show:false),titlesData:const FlTitlesData(show:false),borderData:FlBorderData(show:false),candlestickTouchData:CandlestickTouchData(enabled:true,touchTooltipData:CandlestickTouchTooltipData(fitInsideHorizontally:true,fitInsideVertically:true))))),
     Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:_WaveLabelPainter(pivots:c.pivots,labels:c.labels,startIndex:start,minPrice:lo-span*.07,maxPrice:hi+span*.07,maxIndex:math.max(1,bars.length-1).toDouble())))),
    ])),
-   const SizedBox(height:8),if(c.invalidation.isFinite)Text('Impulse invalidation: \${c.invalidation.toStringAsFixed(0)}',style:const TextStyle(color:Colors.orangeAccent,fontWeight:FontWeight.bold)),
+   const SizedBox(height:8),if(c.invalidation.isFinite)Text('Impulse invalidation: ${c.invalidation.toStringAsFixed(0)}',style:const TextStyle(color:Colors.orangeAccent,fontWeight:FontWeight.bold)),
    const Text('Impulse + ABC zigzag/flat + contracting triangle checks • ZigZag 4% • last 180 daily candles',style:const TextStyle(color:Colors.white54,fontSize:10)),
    const SizedBox(height:4),const Text('Automated swing-level candidate, not a complete professional Elliott count. Internal subdivisions, diagonals, double/triple combinations and alternation require deeper multi-degree analysis; verify before trading.',style:TextStyle(color:Colors.white38,fontSize:10)),
   ])));
