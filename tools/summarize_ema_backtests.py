@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 root = Path("backtest-output")
-modes = ["none", "ema_cross", "trail3", "trail4", "trail5"]
+modes = ["none", "ema_cross", "trail3", "trail35", "trail4", "trail5"]
 reports = {}
 for mode in modes:
     path = root / mode / "backtest_report.json"
@@ -35,8 +35,8 @@ lines += [
     "## EMA modes",
     "- none: original mean-reversion setup and confirmation strategy.",
     "- ema_cross: buy on fresh EMA10/EMA21 bullish cross; sell on fresh bearish cross.",
-    "- trail3 / trail4 / trail5: same EMA crossover entries, but exit also occurs "
-    "when a completed daily close falls 3% / 4% / 5% below the highest close since entry.",
+    "- trail3 / trail35 / trail4 / trail5: same EMA crossover entries, but exit also occurs "
+    "when a completed daily close falls 3% / 3.5% / 4% / 5% below the highest close since entry.",
     "- EMA trend scores are displayed separately from the mean-reversion setup scores; "
     "they are not blended into or allowed to suppress the existing scores.",
     "",
