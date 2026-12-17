@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:btc_radar/main.dart';
 
@@ -9,7 +10,6 @@ void main() {
       expect(values[14], 50);
       expect(values.last, 50);
     });
-
     test('monotonic gains and losses reach their expected limits', () {
       final rising = List<double>.generate(40, (i) => 100 + i.toDouble());
       final falling = List<double>.generate(40, (i) => 200 - i.toDouble());
@@ -24,12 +24,9 @@ void main() {
       expect(values, isNotEmpty);
       expect(values.every((v) => v == 0), isTrue);
     });
-
     test('Stoch RSI values remain inside the 0–100 range', () {
-      final prices = List<double>.generate(
-        180,
-        (i) => 50000 + i * 12 + 700 * (i % 9) / 9,
-      );
+      final prices = List<double>.generate(180,
+        (i) => 50000 + i * 12 + 700 * (i % 9) / 9);
       final result = stochasticRsi(prices);
       expect(result.k, isNotEmpty);
       expect(result.d, isNotEmpty);
@@ -38,18 +35,42 @@ void main() {
     });
   });
 
-  group('radar score direction', () {
-    test('rising market scores more top-risk than falling market', () {
-      final rising = List<double>.generate(260, (i) => 20000 + i * 100.0);
-      final falling = List<double>.generate(260, (i) => 46000 - i * 100.0);
-      final risingScore = radarScore(rising, List<double>.filled(260, 1000)).score;
-      final fallingScore = radarScore(falling, List<double>.filled(260, 1000)).score;
-      expect(risingScore, greaterThan(fallingScore));
+  group('independent buy and sell signal engine', () {
+    test('insufficient history produces no fabricated signals', () {
+      final result = signalScores(List<double>.filled(100, 50000),
+        List<double>.filled(100, 1000));
+      expect(result.buyScore, 0);
+      expect(result.sellScore, 0);
+      expect(result.buyConfirmation, 0);
+      expect(result.sellConfirmation, 0);
+      expect(result.buyFactors, isEmpty);
     });
-
-    test('insufficient history returns neutral rather than a false signal', () {
-      final result = radarScore(List<double>.filled(100, 50000), List<double>.filled(100, 1));
-      expect(result.score, 50);
+    test('strong sustained rise favours sell-risk setup over buy setup', () {
+      final prices = List<double>.generate(400, (i) => 20000 + i * 100.0);
+      final result = signalScores(prices, List<double>.filled(400, 1000));
+      expect(result.sellScore, greaterThan(result.buyScore));
+      expect(result.sellFactors, hasLength(6));
+      expect(result.buyFactors, hasLength(6));
+    });
+    test('deep decline can build buy setup without making scores complements', () {
+      final prices = List<double>.generate(400, (i) =>
+        i < 250 ? 60000 - i * 60.0 : 45000 - (i - 250) * 35.0);
+      final result = signalScores(prices, List<double>.filled(400, 1000));
+      expect(result.buyScore, greaterThan(result.sellScore));
+      expect(result.buyScore + result.sellScore, isNot(100));
+    });
+    test('scores and confirmations stay bounded', () {
+      final prices = List<double>.generate(500,
+        (i) => 50000 + 9000 * math.sin(i / 11) + i * 4.0);
+      final result = signalScores(prices, List<double>.filled(500, 1000));
+      for (final value in [
+        result.buyScore, result.sellScore, result.buyConfirmation,
+        result.sellConfirmation,
+        ...result.buyFactors.map((f) => f.score),
+        ...result.sellFactors.map((f) => f.score),
+      ]) {
+        expect(value, inInclusiveRange(0, 100));
+      }
     });
   });
 }
