@@ -255,8 +255,8 @@ SignalScores signalScores(List<double> prices, List<double> volumes) {
       ema10Series[ema10Series.length - 2] >= ema21Series[ema21Series.length - 2] &&
       emaBear;
   final emaSpreadPct = ema21 == 0 ? 0.0 : (ema10 / ema21 - 1) * 100;
-  final emaBuyFactor = _bounded(math.max(0, emaSpreadPct) / .75 * 10, 10);
-  final emaSellFactor = _bounded(math.max(0, -emaSpreadPct) / .75 * 10, 10);
+  final emaBuyFactor = _bounded(math.max(0.0, emaSpreadPct) / .75 * 10, 10);
+  final emaSellFactor = _bounded(math.max(0.0, -emaSpreadPct) / .75 * 10, 10);
 
   // Independent setup scores. Neither is calculated as 100 minus the other.
   final buy = <SignalFactor>[
