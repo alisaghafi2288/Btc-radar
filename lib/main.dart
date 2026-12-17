@@ -232,6 +232,7 @@ SignalScores signalScores(List<double> prices, List<double> volumes) {
   final bb = bollingerPosition(prices, 20);
   final rsis = rsiSeries(prices, 14);
   final rsiUp = rsis.length > 1 && (rsis.last ?? 50) > (rsis[rsis.length - 2] ?? 50);
+  final rsiDown = rsis.length > 1 && (rsis.last ?? 50) < (rsis[rsis.length - 2] ?? 50);
   final stoch = stochasticRsi(prices);
   final hasStoch = stoch.k.length >= 2 && stoch.d.isNotEmpty;
   final k = hasStoch ? stoch.k.last : 50.0;
@@ -267,8 +268,10 @@ SignalScores signalScores(List<double> prices, List<double> volumes) {
   double buyConfirm = 0, sellConfirm = 0;
   if (improving) buyConfirm += 30;
   if (weakening) sellConfirm += 30;
-  if (rsiUp) buyConfirm += 25; else sellConfirm += 25;
-  if (p > s20) buyConfirm += 20; else sellConfirm += 20;
+  if (rsiUp) buyConfirm += 25;
+  if (rsiDown) sellConfirm += 25;
+  if (p > s20) buyConfirm += 20;
+  if (p < s20) sellConfirm += 20;
   if (hasStoch && k > d && kUp) {
     buyConfirm += 15;
   } else if (hasStoch && k < d && !kUp) {
@@ -1132,7 +1135,7 @@ class _HomeState extends State<Home> {
       : signalScores(m!.analysisPrices, m!.analysisVolumes);
     return Scaffold(
       appBar: AppBar(
-          title: const Text('BTC Radar 5.9 by Ali Saghafi', style: TextStyle(fontWeight: FontWeight.w900)),
+          title: const Text('BTC Radar 6.0 by Ali Saghafi', style: TextStyle(fontWeight: FontWeight.w900)),
           actions: [IconButton(onPressed: loading ? null : refresh, icon: const Icon(Icons.refresh))]),
       body: RefreshIndicator(
           onRefresh: refresh,
