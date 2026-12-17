@@ -30,7 +30,8 @@ class Market {
   final List<double> prices;
   final List<double> volumes;
   final List<double> highs, lows;
-  Market(this.price, this.change, this.opens, this.prices, this.volumes, this.highs, this.lows);
+  final List<double> fourHourCloses, oneHourCloses;
+  Market(this.price, this.change, this.opens, this.prices, this.volumes, this.highs, this.lows, this.fourHourCloses, this.oneHourCloses);
 }
 
 // ---------- Technical indicators ----------
@@ -240,6 +241,7 @@ class Api {
   }
 
   Future<Market> load() async {
+    final lowerFrames = await Future.wait([loadCloses('4h'), loadCloses('1h')]);
     final results = await Future.wait([
       _get('/ticker/24hr', {'symbol': 'BTCUSDT'}),
       _get('/klines', {
@@ -280,6 +282,8 @@ class Api {
       volumes,
       highs,
       lows,
+      lowerFrames[0],
+      lowerFrames[1],
     );
   }
 }
@@ -844,7 +848,7 @@ class _HomeState extends State<Home> {
     final c = scoreColor(s);
     return Scaffold(
       appBar: AppBar(
-          title: const Text('BTC Radar 5.6 by Ali Saghafi', style: TextStyle(fontWeight: FontWeight.w900)),
+          title: const Text('BTC Radar 5.7 by Ali Saghafi', style: TextStyle(fontWeight: FontWeight.w900)),
           actions: [IconButton(onPressed: loading ? null : refresh, icon: const Icon(Icons.refresh))]),
       body: RefreshIndicator(
           onRefresh: refresh,
@@ -916,7 +920,7 @@ class _HomeState extends State<Home> {
               const SizedBox(height: 12),
               chart(m!),
               const SizedBox(height: 12),
-              ElliottWavePanel(opens: m!.opens, highs: m!.highs, lows: m!.lows, closes: m!.prices),
+              ElliottWavePanel(opens: m!.opens, highs: m!.highs, lows: m!.lows, closes: m!.prices, fourHourCloses: m!.fourHourCloses, oneHourCloses: m!.oneHourCloses),
               const SizedBox(height: 12),
               divergencePanel(),
               const SizedBox(height: 12),
