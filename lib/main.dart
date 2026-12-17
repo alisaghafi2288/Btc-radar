@@ -1181,7 +1181,7 @@ class _HomeState extends State<Home> {
       : signalScores(m!.analysisPrices, m!.analysisVolumes, m!.analysisOpens);
     return Scaffold(
       appBar: AppBar(
-          title: const Text('BTC Radar 6.0 by Ali Saghafi', style: TextStyle(fontWeight: FontWeight.w900)),
+          title: const Text('BTC Radar 6.1 by Ali Saghafi', style: TextStyle(fontWeight: FontWeight.w900)),
           actions: [IconButton(onPressed: loading ? null : refresh, icon: const Icon(Icons.refresh))]),
       body: RefreshIndicator(
           onRefresh: refresh,
