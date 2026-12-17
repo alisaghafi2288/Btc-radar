@@ -1,23 +1,29 @@
-# BTC Radar 5.8 by Ali Saghafi
+# BTC Radar 6.0 by Ali Saghafi
 
 Standalone Flutter Bitcoin radar app using public Binance market data (no API key required).
 
-## Indicators and features
-- Composite Bitcoin radar score (0-100)
-- 50-day and 200-day SMA trend
-- RSI (14), MACD, volume trend, Bollinger Band position and drawdown
-- Stochastic RSI (14, 14, 3, 3), with thinner K and D lines
-- CCI (20) chart using daily typical price (high + low + close) / 3, with +100 / 0 / -100 reference levels
-- Daily (1D) is the default timeframe for the charts and indicators; the Stochastic RSI timeframe can still be changed manually.
+## Independent signal engine
+- Separate BUY SETUP and SELL / TOP-RISK SETUP scores (0–100); neither is calculated as the inverse of the other.
+- Separate directional confirmation scores (0–100) using MACD change, Wilder RSI direction, price vs SMA20, Stoch RSI and volume.
+- Each setup score exposes its own factor breakdown so a user can see exactly what contributed.
+- A strong setup without confirmation is explicitly labelled as a watch, not an entry signal.
+- Scores are heuristic indices, not statistically calibrated probabilities.
+
+## Indicators and live market data
+- 50-day and 200-day SMA, Wilder RSI (14), MACD, volume trend and Bollinger Band position.
+- Stochastic RSI (14, 14, 3, 3) and CCI (20).
+- Daily price chart retains 59 completed candles plus the current forming candle.
+- The current live daily candle is included in signal scoring and relevant indicators; it is refreshed in place rather than duplicated.
+- Live market refresh runs every 30 seconds.
+- Daily divergence checks include the current candle as a provisional pivot candidate; signals may change before candle close.
+- Daily Elliott reading is shown as an external source count, not as an independently generated count.
+
+## Signal interpretation
+- BUY score measures potential bottom / rebound setup strength.
+- SELL score measures potential top / downside-risk setup strength.
+- Confirmation measures directional follow-through separately.
+- BUY and SELL scores can both be low or elevated; they are not opposites.
+- A score is not a probability and is not an entry instruction by itself.
 
 ## Build APK
-GitHub Actions -> Build BTC Radar APK -> Run workflow. Download the generated APK from the workflow artifact.
-
-This is a decision-support tool, not a guaranteed prediction system or financial advice.
-
-
-## Version 5.10 — Daily Elliott source panel
-
-Adds a separate daily Elliott view using the same 60-day BTC daily candlestick chart and retrieves the current daily wave label and source-check timestamp from ElliottCount's Bitcoin page at runtime. The source count is displayed as an external analyst reading, not as an independently generated BTC Radar count. If the source page cannot be reached or its format changes, the panel reports that the latest reading is unavailable rather than inventing a wave label.
-
-Source: https://elliottcount.com/elliott-wave/bitcoin/
+GitHub Actions -> Build BTC Radar APK. The workflow runs unit tests and static analysis before building the release APK.
