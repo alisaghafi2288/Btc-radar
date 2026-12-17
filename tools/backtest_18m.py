@@ -489,7 +489,8 @@ def main():
             "position_size": "100% of available equity per entry",
             "fee_per_side_pct": pct(fee),
             "slippage": "not included",
-            "stop_loss": "none",
+            "stop_loss": (f"close-based trailing {pct(trailing_pct):.2f}% below peak since entry"
+                          if trailing_pct > 0 else "none"),
             "warmup": "730 prior daily candles; rolling 730-candle input mirrors app history window",
             "incomplete_candle": "never used to generate a signal; may be used for final next-open execution and mark",
         },
