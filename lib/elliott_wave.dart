@@ -278,7 +278,7 @@ class ElliottWavePanel extends StatelessWidget {
       }else{
         final currentIsHigh=closes.last>last.p;
         displayPivots.add(_Pivot(closes.length-1,closes.last,currentIsHigh));
-        displayLabels.add('$active NOW');
+        displayLabels.add((isFullCycle?'$active':'CURRENT')+' NOW');
       }
     }
     final bars=<CandlestickSpot>[for(int i=start;i<closes.length;i++)CandlestickSpot(x:(i-start).toDouble(),open:opens[i],high:highs[i],low:lows[i],close:closes[i])];
