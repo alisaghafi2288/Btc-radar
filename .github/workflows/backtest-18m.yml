@@ -1,0 +1,30 @@
+name: BTC Radar 18-Month Backtest
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Show Python version
+        run: python3 --version
+
+      - name: Run 18-month BTC Radar backtest
+        run: python3 tools/backtest_18m.py --output-dir backtest-output
+
+      - name: Upload backtest report and raw results
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: btc-radar-18m-backtest
+          path: backtest-output/
+          if-no-files-found: error
