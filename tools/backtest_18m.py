@@ -221,7 +221,7 @@ def signal_scores(prices, volumes, ema_mode='none'):
     # trend = persistent 10/21 ordering contributes a 10-point weighted factor;
     # cross = only a fresh crossover contributes that factor;
     # hybrid = trend state contributes to setup and a fresh cross to confirmation.
-    if ema_mode not in ('none', 'trend', 'cross', 'hybrid', 'ema_cross', 'trail3', 'trail4', 'trail5'):
+    if ema_mode not in ('none', 'trend', 'cross', 'hybrid', 'ema_cross', 'trail3', 'trail35', 'trail4', 'trail5'):
         raise ValueError(f'Unknown EMA mode: {ema_mode}')
     if ema_mode == 'trend':
         buy = [v * 0.9 for v in buy] + [ema_buy_factor]
