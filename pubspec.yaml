@@ -1,7 +1,7 @@
 name: btc_radar
-description: BTC Radar 5.5 by Ali Saghafi with Stochastic RSI and CCI
+description: BTC Radar 6.0 by Ali Saghafi with independent buy, sell and confirmation scores
 publish_to: "none"
-version: 5.10.0+14
+version: 6.0.0+15
 environment:
   sdk: ">=3.3.0 <4.0.0"
 dependencies:
