@@ -14,3 +14,9 @@ Standalone Flutter Bitcoin radar app using public Binance market data (no API ke
 GitHub Actions -> Build BTC Radar APK -> Run workflow. Download the generated APK from the workflow artifact.
 
 This is a decision-support tool, not a guaranteed prediction system or financial advice.
+
+
+## Version 5.6 — Elliott Wave
+- Added a separate BTC/USD daily candlestick chart for an automated Elliott Wave structural candidate.
+- Uses confirmed ZigZag pivots (4% reversal, minimum 5 bars), basic impulse-rule checks, and an invalidation level when a candidate passes.
+- Existing radar indicators and divergence tools remain available. This is an automated candidate, not a discretionary analyst feed.
