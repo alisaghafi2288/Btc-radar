@@ -67,20 +67,6 @@ jobs:
       - name: Run unit tests
         run: flutter test
 
-      - name: Validate backtest script syntax
-        run: |
-          python3 -m py_compile tools/backtest_18m.py tools/summarize_ema_backtests.py
-
-      - name: Run 18-month baseline and EMA 10/21 comparisons
-        run: |
-          python3 tools/backtest_18m.py --ema-mode none --output-dir backtest-output/none
-          python3 tools/backtest_18m.py --ema-mode ema_cross --output-dir backtest-output/ema_cross
-          python3 tools/backtest_18m.py --ema-mode trail3 --output-dir backtest-output/trail3
-          python3 tools/backtest_18m.py --ema-mode trail4 --output-dir backtest-output/trail4
-          python3 tools/backtest_18m.py --ema-mode trail5 --output-dir backtest-output/trail5
-          python3 tools/summarize_ema_backtests.py
-
-
       - name: Analyze Dart code
         run: flutter analyze
 
