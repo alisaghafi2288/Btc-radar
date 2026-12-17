@@ -1,7 +1,7 @@
 name: btc_radar
 description: BTC Radar 5.5 by Ali Saghafi with Stochastic RSI and CCI
 publish_to: "none"
-version: 5.8.0+12
+version: 5.9.0+13
 environment:
   sdk: ">=3.3.0 <4.0.0"
 dependencies:
