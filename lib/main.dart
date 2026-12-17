@@ -238,6 +238,28 @@ class Api {
     }).toList();
   }
 
+
+  Future<ElliottDailyReading> loadElliottDaily() async {
+    final response = await http.get(
+      Uri.parse('https://elliottcount.com/elliott-wave/bitcoin/'),
+      headers: const {'Accept': 'text/html'},
+    ).timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200) {
+      throw Exception('ElliottCount source returned HTTP ${response.statusCode}');
+    }
+    var page = response.body
+        .replaceAll(RegExp(r'<[^>]*>'), ' ')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll(RegExp(r'\\s+'), ' ');
+    final waveMatch = RegExp(r'Daily\\s+Wave\\s+([A-C0-9]+)\\s+(up|down)', caseSensitive: false).firstMatch(page);
+    final checkedMatch = RegExp(r'Checked\\s+(\\d{1,2}\\s+\\w+\\s+\\d{4},\\s+\\d{2}:\\d{2}\\s+UTC)', caseSensitive: false).firstMatch(page);
+    if (waveMatch == null || checkedMatch == null) {
+      throw Exception('Could not read the daily wave count or its update time from ElliottCount.');
+    }
+    return ElliottDailyReading(waveMatch.group(1)!, waveMatch.group(2)!.toLowerCase(), checkedMatch.group(1)!);
+  }
+
   Future<Market> load() async {
     final results = await Future.wait([
       _get('/ticker/24hr', {'symbol': 'BTCUSDT'}),
@@ -427,6 +449,12 @@ List<DivergenceSignal> dailyDivergences(Market market) {
   return signals;
 }
 
+
+class ElliottDailyReading {
+  final String wave, direction, checked;
+  ElliottDailyReading(this.wave, this.direction, this.checked);
+}
+
 // ---------- UI ----------
 
 class Home extends StatefulWidget {
@@ -442,6 +470,8 @@ class _HomeState extends State<Home> {
   String? error;
   String? stochError;
   List<double> stochPrices = [];
+  ElliottDailyReading? elliottDaily;
+  String? elliottError;
   String selectedInterval = '1d';
   bool stochLoading = false;
   final TransformationController _priceChartTransform = TransformationController();
@@ -472,6 +502,13 @@ class _HomeState extends State<Home> {
     setState(() => loading = true);
     try {
       final x = await api.load();
+      ElliottDailyReading? latestElliott;
+      String? latestElliottError;
+      try {
+        latestElliott = await api.loadElliottDaily();
+      } catch (e) {
+        latestElliottError = e.toString().replaceFirst('Exception: ', '');
+      }
       List<double> indicatorPrices = [];
       String? indicatorError;
       try {
@@ -482,6 +519,8 @@ class _HomeState extends State<Home> {
       if (!mounted) return;
       setState(() {
         m = x;
+        elliottDaily = latestElliott;
+        elliottError = latestElliottError;
         stochPrices = indicatorPrices;
         stochError = indicatorError;
         loading = false;
@@ -591,6 +630,39 @@ class _HomeState extends State<Home> {
       )),
       const SizedBox(height: 8),
       const Text('Tap a candle to inspect Open / High / Low / Close • Green = bullish • Red = bearish',
+          style: TextStyle(color: Colors.white54, fontSize: 10)),
+    ]));
+  }
+
+
+  Widget elliottDailyPanel() {
+    final reading = elliottDaily;
+    final isDown = reading?.direction == 'down';
+    return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('ELLIOTT WAVE — DAILY SOURCE COUNT',
+          style: TextStyle(letterSpacing: 1.1, fontSize: 12, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 12),
+      if (reading != null) ...[
+        Text('Current position: Wave ${reading.wave} ${reading.direction.toUpperCase()}',
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900,
+                color: isDown ? Colors.redAccent : Colors.greenAccent)),
+        const SizedBox(height: 6),
+        Text('Latest source check: ${reading.checked}',
+            style: const TextStyle(color: Colors.white70, fontSize: 12)),
+        const SizedBox(height: 8),
+        const Text('This is the source analyst’s daily count, not an independently generated count by BTC Radar.',
+            style: TextStyle(color: Colors.white54, fontSize: 11, height: 1.4)),
+      ] else
+        Text(elliottError ?? 'Loading the latest daily Elliott count...',
+            style: const TextStyle(color: Colors.orangeAccent, fontSize: 12)),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(
+        onPressed: () => refresh(),
+        icon: const Icon(Icons.refresh),
+        label: const Text('Refresh daily Elliott count'),
+      ),
+      const SizedBox(height: 4),
+      const SelectableText('Source: elliottcount.com/elliott-wave/bitcoin/',
           style: TextStyle(color: Colors.white54, fontSize: 10)),
     ]));
   }
@@ -914,6 +986,12 @@ class _HomeState extends State<Home> {
               ],
               const SizedBox(height: 12),
               chart(m!),
+              const SizedBox(height: 12),
+              const Text('DAILY ELLIOTT VIEW', style: TextStyle(letterSpacing: 1.4, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              chart(m!),
+              const SizedBox(height: 12),
+              elliottDailyPanel(),
               const SizedBox(height: 12),
               divergencePanel(),
               const SizedBox(height: 12),
