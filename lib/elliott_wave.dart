@@ -260,13 +260,16 @@ class ElliottWavePanel extends StatelessWidget {
     var displayLabels=<String>[...(primaryForDisplay?.labels??[])];
     String currentPosition='No rule-valid count; current wave is unconfirmed.';
     if(primaryForDisplay!=null && displayPivots.isNotEmpty){
+      final isFullCycle=primaryForDisplay.name=='Complete impulse 1–5 + correction';
       final correctionLegs=math.max(0,displayLabels.length-6);
       const nextCorrectionLabels=['A','B','C','D','E'];
       final active=correctionLegs<nextCorrectionLabels.length
           ?nextCorrectionLabels[correctionLegs]:'next-degree leg';
-      currentPosition=correctionLegs<nextCorrectionLabels.length
-          ?'Wave $active developing — latest daily candle'
-          :'Correction legs A–E detected; reassess the next higher-degree structure';
+      currentPosition=isFullCycle
+          ?(correctionLegs<nextCorrectionLabels.length
+              ?'Wave $active developing — latest daily candle'
+              :'Correction A–E detected; next higher-degree leg is unconfirmed')
+          :'Latest daily candle marked NOW; complete-cycle wave degree is unconfirmed';
       final last=displayPivots.last;
       if(last.i==closes.length-1){
         displayPivots[displayPivots.length-1]=_Pivot(last.i,closes.last,last.high);
