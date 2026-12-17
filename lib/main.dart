@@ -34,14 +34,21 @@ class Market {
   final List<double> volumes;
   final List<double> highs, lows;
   final DateTime lastCandleCloseUtc;
-  // The in-progress Binance daily candle is chart-only. Never feed it into
-  // historical indicator, divergence, or radar-score calculations.
-  final double? liveOpen, liveHigh, liveLow, liveClose;
+  // Current forming OHLCV is held separately from immutable completed history.
+  final double? liveOpen, liveHigh, liveLow, liveClose, liveVolume;
   final DateTime? liveCandleOpenUtc;
   Market(this.price, this.change, this.opens, this.prices, this.volumes,
       this.highs, this.lows, this.lastCandleCloseUtc,
       {this.liveOpen, this.liveHigh, this.liveLow, this.liveClose,
-       this.liveCandleOpenUtc});
+       this.liveVolume, this.liveCandleOpenUtc});
+
+  // Unified live series: completed history plus exactly one current candle.
+  // Every refresh replaces this last point; it never duplicates or drops it.
+  List<double> get analysisOpens => liveOpen == null ? opens : [...opens, liveOpen!];
+  List<double> get analysisHighs => liveHigh == null ? highs : [...highs, liveHigh!];
+  List<double> get analysisLows => liveLow == null ? lows : [...lows, liveLow!];
+  List<double> get analysisPrices => liveClose == null ? prices : [...prices, liveClose!];
+  List<double> get analysisVolumes => liveVolume == null ? volumes : [...volumes, liveVolume!];
 }
 
 // ---------- Technical indicators ----------
@@ -268,10 +275,10 @@ class Api {
     }
     final candles = jsonDecode(response.body) as List;
     final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
-    // Binance includes the still-forming candle. Exclude it so indicator
-    // readings and signals are based only on completed candles.
-    final closed = candles.where((c) => (c[6] as num).toInt() < nowMs).toList();
-    return closed.map((c) {
+    // Include the in-progress candle as the final point for live Stoch RSI.
+    // It is refreshed in place on every poll, not accumulated as duplicates.
+    final currentAndClosed = candles.where((c) => (c[0] as num).toInt() <= nowMs).toList();
+    return currentAndClosed.map((c) {
       final value = c[4];
       return value is num ? value.toDouble() : double.parse(value.toString());
     }).toList();
@@ -318,8 +325,8 @@ class Api {
     final ticker = jsonDecode(results[0].body) as Map<String, dynamic>;
     final rawCandles = jsonDecode(results[1].body) as List;
     final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
-    // Use completed daily candles for all chart studies and signal logic.
-    // The live ticker price remains displayed separately at the top.
+    // Completed history stays intact; Market.analysis* appends the current
+    // forming OHLCV candle for live indicator and signal calculations.
     final candles = rawCandles
         .where((c) => (c[6] as num).toInt() < nowMs)
         .toList();
@@ -357,6 +364,7 @@ class Api {
       liveHigh: liveCandle == null ? null : parseNumber(liveCandle[2]),
       liveLow: liveCandle == null ? null : parseNumber(liveCandle[3]),
       liveClose: liveCandle == null ? null : parseNumber(liveCandle[4]),
+      liveVolume: liveCandle == null ? null : parseNumber(liveCandle[5]),
       liveCandleOpenUtc: liveCandle == null ? null :
           DateTime.fromMillisecondsSinceEpoch((liveCandle[0] as num).toInt(), isUtc: true),
     );
@@ -379,9 +387,12 @@ List<double?> rsiAligned(List<double> prices, [int period = 4]) =>
     rsiSeries(prices, period);
 
 List<double?> cciAligned(Market market) {
+  final prices = market.analysisPrices;
+  final highs = market.analysisHighs;
+  final lows = market.analysisLows;
   final typical = <double>[
-    for (int i = 0; i < market.prices.length; i++)
-      (market.highs[i] + market.lows[i] + market.prices[i]) / 3,
+    for (int i = 0; i < prices.length; i++)
+      (highs[i] + lows[i] + prices[i]) / 3,
   ];
   final raw = cciSeries(typical, 20);
   final out = List<double?>.filled(typical.length, null);
@@ -480,7 +491,7 @@ DivergenceSignal? _detectOne(String name, List<double> prices,
 }
 
 List<DivergenceSignal> dailyDivergences(Market market) {
-  final prices = market.prices;
+  final prices = market.analysisPrices;
   final signals = <DivergenceSignal>[];
   final indicators = <String, List<double?>>{
     'RSI (4)': rsiAligned(prices, 4),
@@ -548,8 +559,8 @@ class _HomeState extends State<Home> {
   void initState() {
     super.initState();
     refresh();
-    // Refresh ticker + forming OHLC candle without blanking the screen.
-    // Completed history and indicator calculations remain unchanged.
+    // Refresh ticker, live OHLCV and selected-timeframe indicator inputs.
+    // The forming candle replaces its previous value on each poll.
     _liveRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       _refreshLiveMarket();
     });
@@ -559,8 +570,14 @@ class _HomeState extends State<Home> {
     if (_liveRefreshing || !mounted) return;
     _liveRefreshing = true;
     try {
-      final latest = await api.load();
-      if (mounted) setState(() => m = latest);
+      final interval = selectedInterval;
+      final results = await Future.wait([api.load(), api.loadCloses(interval)]);
+      final latest = results[0] as Market;
+      final latestStochPrices = results[1] as List<double>;
+      if (mounted) setState(() {
+        m = latest;
+        if (selectedInterval == interval) stochPrices = latestStochPrices;
+      });
     } catch (_) {
       // Keep the last valid chart and live candle visible during brief outages.
     } finally {
@@ -757,8 +774,8 @@ class _HomeState extends State<Home> {
   }
 
   Widget rsiPanel() {
-    if (m == null || m!.prices.length < 5) return const SizedBox.shrink();
-    final values = rsiAligned(m!.prices, 4);
+    if (m == null || m!.analysisPrices.length < 5) return const SizedBox.shrink();
+    final values = rsiAligned(m!.analysisPrices, 4);
     final start = math.max(0, values.length - 60).toInt();
     final visible = values.sublist(start);
     final spots = <FlSpot>[
@@ -799,7 +816,7 @@ class _HomeState extends State<Home> {
         ],
       ))),
       const SizedBox(height: 6),
-      const Text('RSI(4) line • 30 oversold • 70 overbought • Latest 60 daily candles',
+      const Text('RSI(4) line • 30 oversold • 70 overbought • Includes current live daily candle',
           style: TextStyle(color: Colors.white54, fontSize: 10)),
     ]));
   }
@@ -890,16 +907,19 @@ class _HomeState extends State<Home> {
         Text('100', style: TextStyle(color: Colors.white38, fontSize: 10)),
       ]),
       const SizedBox(height: 5),
-      const Text('K = cyan  •  D = orange  •  Levels: 20 / 80',
+      const Text('K = cyan  •  D = orange  •  Levels: 20 / 80 • Live selected-timeframe candle included',
           style: TextStyle(color: Colors.white54, fontSize: 10)),
     ]));
   }
 
 
   Widget cciPanel() {
+    final livePrices = m?.analysisPrices ?? <double>[];
+    final liveHighs = m?.analysisHighs ?? <double>[];
+    final liveLows = m?.analysisLows ?? <double>[];
     final typical = m == null ? <double>[] : [
-      for (int i = 0; i < m!.prices.length; i++)
-        (m!.highs[i] + m!.lows[i] + m!.prices[i]) / 3,
+      for (int i = 0; i < livePrices.length; i++)
+        (liveHighs[i] + liveLows[i] + livePrices[i]) / 3,
     ];
     final values = cciSeries(typical);
     if (values.isEmpty) {
@@ -948,7 +968,7 @@ class _HomeState extends State<Home> {
       const Text('+100 Overbought  •  0 Neutral  •  -100 Oversold',
           style: TextStyle(color: Colors.white54, fontSize: 10)),
       const SizedBox(height: 4),
-      const Text('CCI uses the standard typical price (high + low + close) with a 20-day period.',
+      const Text('CCI uses typical price (high + low + close), 20 periods, including the live candle.',
           style: TextStyle(color: Colors.white38, fontSize: 10)),
     ]));
   }
@@ -977,7 +997,7 @@ class _HomeState extends State<Home> {
         }),
       ],
       const SizedBox(height: 6),
-      const Text('Only the latest two daily highs and latest two daily lows are compared for divergence.',
+      const Text('Live daily candle is included in divergence inputs; the newest pivot stays provisional until later candles confirm it.',
           style: TextStyle(color: Colors.white38, fontSize: 10)),
     ]));
   }
@@ -999,7 +1019,7 @@ class _HomeState extends State<Home> {
 
   @override
   Widget build(BuildContext context) {
-    final breakdown = m == null ? null : radarScore(m!.prices, m!.volumes);
+    final breakdown = m == null ? null : radarScore(m!.analysisPrices, m!.analysisVolumes);
     final s = breakdown == null ? 50 : breakdown.score.round();
     final c = scoreColor(s);
     return Scaffold(
@@ -1050,12 +1070,12 @@ class _HomeState extends State<Home> {
               card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('TECHNICAL FACTORS', style: TextStyle(letterSpacing: 1.5, fontSize: 12)),
                 const SizedBox(height: 10),
-                Text('50D SMA: ${usd(sma(m!.prices, 50))}'),
-                Text('200D SMA: ${usd(sma(m!.prices, 200))}'),
-                Text('RSI(14): ${rsi(m!.prices, 14).toStringAsFixed(1)}'),
-                Text('MACD histogram: ${macd(m!.prices).hist.toStringAsFixed(2)}'),
-                Text('Volume trend (7d/30d): ${volumeTrend(m!.volumes).toStringAsFixed(2)}x'),
-                Text('Bollinger position: ${(bollingerPosition(m!.prices, 20) * 100).toStringAsFixed(0)}%'),
+                Text('50D SMA: ${usd(sma(m!.analysisPrices, 50))}'),
+                Text('200D SMA: ${usd(sma(m!.analysisPrices, 200))}'),
+                Text('RSI(14): ${rsi(m!.analysisPrices, 14).toStringAsFixed(1)}'),
+                Text('MACD histogram: ${macd(m!.analysisPrices).hist.toStringAsFixed(2)}'),
+                Text('Volume trend (7d/30d): ${volumeTrend(m!.analysisVolumes).toStringAsFixed(2)}x'),
+                Text('Bollinger position: ${(bollingerPosition(m!.analysisPrices, 20) * 100).toStringAsFixed(0)}%'),
               ])),
               if (breakdown != null) ...[
                 const SizedBox(height: 12),
