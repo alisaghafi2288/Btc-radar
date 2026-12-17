@@ -176,8 +176,10 @@ def signal_scores(prices, volumes):
     improving, weakening = macd_now > macd_prev, macd_now < macd_prev
     vol = volume_trend(volumes)
     bb = bollinger_position(prices, 20)
-    rsi_up = len(rsis) > 1 and (rsis[-1] or 50) > (rsis[-2] or 50)
-    rsi_down = len(rsis) > 1 and (rsis[-1] or 50) < (rsis[-2] or 50)
+    rsi_last = rsis[-1] if rsis[-1] is not None else 50.0
+    rsi_prev = rsis[-2] if rsis[-2] is not None else 50.0
+    rsi_up = len(rsis) > 1 and rsi_last > rsi_prev
+    rsi_down = len(rsis) > 1 and rsi_last < rsi_prev
     k_values, d_values = stochastic_rsi(prices)
     has_stoch = len(k_values) >= 2 and bool(d_values)
     k = k_values[-1] if has_stoch else 50.0
@@ -341,7 +343,7 @@ def main():
             action = "SELL"
 
         mark = exec_bar["close"]
-        equity = qty * mark if in_position else cash
+        equity = qty * mark * (1.0 - fee) if in_position else cash
         exposure_days += int(in_position)
         signal_rows.append({
             "signal_date": candles[i]["date"],
@@ -382,7 +384,7 @@ def main():
     benchmark_curve = [
         {"date": row["date"],
          "equity": ((1.0 - fee) / benchmark_entry) *
-                   next(c["close"] for c in candles if c["date"] == row["date"])}
+                   next(c["close"] for c in candles if c["date"] == row["date"]) * (1.0 - fee)}
         for row in equity_curve
     ]
     strategy_values = [1.0] + [r["equity"] for r in equity_curve]
