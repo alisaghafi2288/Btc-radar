@@ -472,7 +472,7 @@ def main():
     gross_losses = abs(sum(t["net_pnl_on_initial_1x"] for t in losses))
     profit_factor = gross_wins / gross_losses if gross_losses else (None if not gross_wins else "infinite")
 
-    if args.ema_mode in ('ema_cross', 'trail3', 'trail4', 'trail5'):
+    if args.ema_mode in ('ema_cross', 'trail3', 'trail35', 'trail4', 'trail5'):
         entry_rule = "Fresh EMA10 cross above EMA21; execute at next daily open."
         exit_rule = ("Fresh EMA21 cross above EMA10 OR close-based trailing exit; execute at next daily open."
                      if trailing_pct > 0 else
