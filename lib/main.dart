@@ -187,67 +187,126 @@ double bollingerPosition(List<double> x, int n) {
   return ((p - lower) / (upper - lower)).clamp(0.0, 1.0);
 }
 
-// ---------- Composite radar score ----------
+// ---------- Independent buy / sell signal engine ----------
 
-class ScoreBreakdown {
+class SignalFactor {
+  final String label;
   final double score;
-  final double trendComponent, rsiComponent, drawdownComponent, macdComponent, volumeComponent, bollingerComponent;
-  ScoreBreakdown(this.score, this.trendComponent, this.rsiComponent,
-      this.drawdownComponent, this.macdComponent, this.volumeComponent, this.bollingerComponent);
+  const SignalFactor(this.label, this.score);
 }
 
-ScoreBreakdown radarScore(List<double> x, List<double> v) {
-  if (x.length < 200) {
-    return ScoreBreakdown(50, 0, 0, 0, 0, 0, 0);
+class SignalScores {
+  final double buyScore, sellScore, buyConfirmation, sellConfirmation;
+  final List<SignalFactor> buyFactors, sellFactors;
+  const SignalScores({
+    required this.buyScore, required this.sellScore,
+    required this.buyConfirmation, required this.sellConfirmation,
+    required this.buyFactors, required this.sellFactors,
+  });
+}
+
+double _bounded(double value, double maximum) =>
+    value.clamp(0.0, maximum).toDouble();
+
+double _factorTotal(List<SignalFactor> factors) =>
+    factors.fold<double>(0, (sum, factor) => sum + factor.score)
+        .clamp(0.0, 100.0).toDouble();
+
+SignalScores signalScores(List<double> prices, List<double> volumes) {
+  if (prices.length < 200 || volumes.length < 30) {
+    return const SignalScores(buyScore: 0, sellScore: 0,
+      buyConfirmation: 0, sellConfirmation: 0,
+      buyFactors: [], sellFactors: []);
   }
-  final p = x.last, s50 = sma(x, 50), s200 = sma(x, 200), rr = rsi(x, 14);
-  final year = x.length > 365 ? x.sublist(x.length - 365) : x;
+  final p = prices.last;
+  final s20 = sma(prices, 20), s50 = sma(prices, 50), s200 = sma(prices, 200);
+  final rr = rsi(prices, 14);
+  final year = prices.length > 365 ? prices.sublist(prices.length - 365) : prices;
   final high = year.reduce(math.max);
-  final dd = p / high - 1;
-  final m = macd(x);
-  final volT = volumeTrend(v);
-  final bbPos = bollingerPosition(x, 20);
+  final dd = high == 0 ? 0.0 : p / high - 1;
+  final macdNow = macd(prices);
+  final macdPrev = macd(prices.sublist(0, prices.length - 1));
+  final improving = macdNow.hist > macdPrev.hist;
+  final weakening = macdNow.hist < macdPrev.hist;
+  final vol = volumeTrend(volumes);
+  final bb = bollingerPosition(prices, 20);
+  final rsis = rsiSeries(prices, 14);
+  final rsiUp = rsis.length > 1 && (rsis.last ?? 50) > (rsis[rsis.length - 2] ?? 50);
+  final stoch = stochasticRsi(prices);
+  final hasStoch = stoch.k.length >= 2 && stoch.d.isNotEmpty;
+  final k = hasStoch ? stoch.k.last : 50.0;
+  final d = hasStoch ? stoch.d.last : 50.0;
+  final kUp = hasStoch && stoch.k.last > stoch.k[stoch.k.length - 2];
 
-  double base = 50;
-  // Score semantics: 0 = strongest bottom/accumulation bias; 100 = strongest
-  // overheated/top-risk bias. Every component below follows that same direction.
-  // Trading above long/medium moving averages raises top-risk; trading below lowers it.
-  final trendComp = (((p / s200 - 1) * 55).clamp(-22, 22) +
-      ((p / s50 - 1) * 18).clamp(-10, 10)).toDouble();
-  // High RSI is an overbought/top-risk condition; low RSI lowers the score.
-  final rsiComp = ((rr - 50) * .42).clamp(-15, 15).toDouble();
-  // Near the yearly high raises top-risk; a deep drawdown lowers it.
-  final ddComp = ((dd + .15) * 22).clamp(-8, 10).toDouble();
-  // Positive MACD histogram raises top-risk; negative momentum lowers it.
-  final macdComp = ((m.hist / (p * 0.01)) * 6).clamp(-8.0, 8.0).toDouble();
-  // Volume is confirmation, not direction by itself. Expansion amplifies the
-  // sign of MACD momentum rather than blindly pushing every market higher.
-  final momentumDirection = m.hist == 0 ? 0.0 : m.hist.sign;
-  final volComp = ((volT - 1) * 6 * momentumDirection)
-      .clamp(-6.0, 6.0).toDouble();
-  // Near the lower Bollinger band lowers top-risk; near the upper band raises it.
-  final bbComp = ((bbPos - 0.5) * 20).clamp(-10.0, 10.0).toDouble();
+  // Independent setup scores. Neither is calculated as 100 minus the other.
+  final buy = <SignalFactor>[
+    SignalFactor('Oversold RSI', _bounded((42 - rr) * 1.25, 25)),
+    SignalFactor('Drawdown from 1Y high', _bounded((-dd - .15) * 45, 20)),
+    SignalFactor('Lower Bollinger position', _bounded((.40 - bb) * 50, 15)),
+    SignalFactor('Below 50D / 200D trend',
+      _bounded((1 - p / s50) * 18 + (1 - p / s200) * 17, 15)),
+    SignalFactor('MACD recovery', improving
+      ? _bounded((macdNow.hist - macdPrev.hist) / (p * .01) * 8, 15) : 0),
+    SignalFactor('Volume with improving momentum',
+      improving && vol > 1 ? _bounded((vol - 1) * 10, 10) : 0),
+  ];
+  final sell = <SignalFactor>[
+    SignalFactor('Overbought RSI', _bounded((rr - 58) * 1.2, 25)),
+    SignalFactor('Near 1Y high', _bounded((dd + .30) * 75, 20)),
+    SignalFactor('Upper Bollinger position', _bounded((bb - .60) * 50, 15)),
+    SignalFactor('Above 50D / 200D trend',
+      _bounded((p / s50 - 1) * 18 + (p / s200 - 1) * 17, 15)),
+    SignalFactor('MACD deterioration', weakening
+      ? _bounded((macdPrev.hist - macdNow.hist) / (p * .01) * 8, 15) : 0),
+    SignalFactor('Volume with weakening momentum',
+      weakening && vol > 1 ? _bounded((vol - 1) * 10, 10) : 0),
+  ];
 
-  double s = base + trendComp + rsiComp + ddComp + macdComp + volComp + bbComp;
-  s = s.clamp(0, 100).toDouble();
-  return ScoreBreakdown(s, trendComp, rsiComp, ddComp, macdComp, volComp, bbComp);
+  // Confirmation is independent of setup strength and measures directional
+  // follow-through from MACD, RSI, price vs SMA20, Stoch RSI and volume.
+  double buyConfirm = 0, sellConfirm = 0;
+  if (improving) buyConfirm += 30;
+  if (weakening) sellConfirm += 30;
+  if (rsiUp) buyConfirm += 25; else sellConfirm += 25;
+  if (p > s20) buyConfirm += 20; else sellConfirm += 20;
+  if (hasStoch && k > d && kUp) {
+    buyConfirm += 15;
+  } else if (hasStoch && k < d && !kUp) {
+    sellConfirm += 15;
+  }
+  if (vol > 1) {
+    if (improving) buyConfirm += 10;
+    if (weakening) sellConfirm += 10;
+  }
+
+  return SignalScores(
+    buyScore: _factorTotal(buy), sellScore: _factorTotal(sell),
+    buyConfirmation: buyConfirm.clamp(0, 100).toDouble(),
+    sellConfirmation: sellConfirm.clamp(0, 100).toDouble(),
+    buyFactors: buy, sellFactors: sell);
 }
 
-String state(int s) {
-  if (s <= 20) return 'DEEP BOTTOM WATCH';
-  if (s <= 35) return 'ACCUMULATION';
-  if (s <= 55) return 'NEUTRAL';
-  if (s <= 70) return 'DISTRIBUTION WATCH';
-  if (s <= 85) return 'HIGH TOP RISK';
-  return 'EXTREME TOP RISK';
+String setupLabel(double score) {
+  if (score >= 70) return 'STRONG SETUP';
+  if (score >= 45) return 'DEVELOPING SETUP';
+  if (score >= 25) return 'EARLY WATCH';
+  return 'NO CLEAR SETUP';
 }
 
-String action(int s) {
-  if (s <= 25) return 'Strong buy zone forming; consider staged entries.';
-  if (s <= 35) return 'Watch for staged buying and confirmation.';
-  if (s >= 85) return 'Extreme risk; consider staged profit-taking now.';
-  if (s >= 78) return 'Risk is elevated; consider staged profit-taking.';
-  return 'Wait for stronger confirmation.';
+String confirmationLabel(double score) {
+  if (score >= 70) return 'STRONG CONFIRMATION';
+  if (score >= 45) return 'DEVELOPING';
+  return 'NOT CONFIRMED';
+}
+
+String signalAction(double setup, double confirmation, bool isBuy) {
+  if (setup >= 70 && confirmation >= 70) {
+    return isBuy ? 'Setup and upward momentum confirmation are aligned.'
+      : 'Top-risk setup and downward confirmation are aligned.';
+  }
+  if (setup >= 70) return 'Strong setup, but reversal confirmation is missing.';
+  if (setup >= 45 && confirmation >= 45) return 'Developing setup. Wait for stronger evidence.';
+  return 'No actionable signal. Keep monitoring.';
 }
 
 // ---------- API ----------
@@ -1036,11 +1095,41 @@ class _HomeState extends State<Home> {
     );
   }
 
+  Widget signalCard(String title, double score, double confirmation, bool isBuy) {
+    final color = isBuy ? Colors.greenAccent : Colors.redAccent;
+    return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Text(title, style: const TextStyle(letterSpacing: 1.2, fontSize: 12)),
+        Text('${score.toStringAsFixed(0)}/100',
+          style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900, color: color)),
+      ]),
+      const SizedBox(height: 10),
+      LinearProgressIndicator(value: (score / 100).clamp(0, 1), minHeight: 10,
+        valueColor: AlwaysStoppedAnimation<Color>(color)),
+      const SizedBox(height: 10),
+      Text(setupLabel(score), style: TextStyle(fontWeight: FontWeight.w900, color: color)),
+      const SizedBox(height: 6),
+      Text('Confirmation: ${confirmation.toStringAsFixed(0)}/100 — ${confirmationLabel(confirmation)}',
+        style: const TextStyle(color: Colors.white70, fontSize: 12)),
+      const SizedBox(height: 6),
+      Text(signalAction(score, confirmation, isBuy),
+        style: const TextStyle(color: Colors.white70)),
+    ]));
+  }
+
+  Widget factorScoreRow(SignalFactor factor) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+      Expanded(child: Text(factor.label, style: const TextStyle(color: Colors.white70))),
+      Text(factor.score.toStringAsFixed(1),
+        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+    ]),
+  );
+
   @override
   Widget build(BuildContext context) {
-    final breakdown = m == null ? null : radarScore(m!.analysisPrices, m!.analysisVolumes);
-    final s = breakdown == null ? 50 : breakdown.score.round();
-    final c = scoreColor(s);
+    final signals = m == null ? null
+      : signalScores(m!.analysisPrices, m!.analysisVolumes);
     return Scaffold(
       appBar: AppBar(
           title: const Text('BTC Radar 5.9 by Ali Saghafi', style: TextStyle(fontWeight: FontWeight.w900)),
@@ -1067,24 +1156,22 @@ class _HomeState extends State<Home> {
                         fontWeight: FontWeight.bold))
               ])),
               const SizedBox(height: 12),
-              card(Column(children: [
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  const Text('RADAR SCORE', style: TextStyle(letterSpacing: 2)),
-                  Text('$s/100', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: c))
-                ]),
+              if (signals != null && signals.buyFactors.isNotEmpty) ...[
+                signalCard('BUY SETUP', signals.buyScore, signals.buyConfirmation, true),
                 const SizedBox(height: 12),
-                LinearProgressIndicator(value: s / 100, minHeight: 13, valueColor: AlwaysStoppedAnimation<Color>(c)),
-                const SizedBox(height: 14),
-                Text(state(s), style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: c)),
-                const SizedBox(height: 6),
-                Text(action(s), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70))
-              ])),
-              const SizedBox(height: 12),
-              Row(children: [
-                Expanded(child: metric('Bottom-zone index', '${100 - s}', Icons.south_rounded)),
-                const SizedBox(width: 10),
-                Expanded(child: metric('Top-risk index', '$s', Icons.north_rounded))
-              ]),
+                signalCard('SELL / TOP-RISK SETUP', signals.sellScore, signals.sellConfirmation, false),
+                const SizedBox(height: 12),
+                card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('MARKET CONFIRMATION', style: TextStyle(letterSpacing: 1.3, fontSize: 12)),
+                  const SizedBox(height: 8),
+                  Text('Buy confirmation: ${signals.buyConfirmation.toStringAsFixed(0)}/100'),
+                  Text('Sell confirmation: ${signals.sellConfirmation.toStringAsFixed(0)}/100'),
+                  const SizedBox(height: 6),
+                  const Text('Setup strength and confirmation are separate. A strong setup without confirmation is a watch, not an entry signal.',
+                    style: TextStyle(color: Colors.white54, fontSize: 11)),
+                ])),
+              ] else
+                card(const Text('Insufficient history for reliable buy/sell scoring.')),
               const SizedBox(height: 12),
               card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('TECHNICAL FACTORS', style: TextStyle(letterSpacing: 1.5, fontSize: 12)),
@@ -1096,20 +1183,18 @@ class _HomeState extends State<Home> {
                 Text('Volume trend (7d/30d): ${volumeTrend(m!.analysisVolumes).toStringAsFixed(2)}x'),
                 Text('Bollinger position: ${(bollingerPosition(m!.analysisPrices, 20) * 100).toStringAsFixed(0)}%'),
               ])),
-              if (breakdown != null) ...[
+              if (signals != null && signals.buyFactors.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('SCORE BREAKDOWN', style: TextStyle(letterSpacing: 1.5, fontSize: 12)),
+                  const Text('BUY SCORE BREAKDOWN', style: TextStyle(letterSpacing: 1.5, fontSize: 12)),
                   const SizedBox(height: 8),
-                  const Text('Positive pushes toward sell risk, negative toward buy zone.',
-                      style: TextStyle(color: Colors.white54, fontSize: 11)),
-                  const SizedBox(height: 10),
-                  factorRow('Trend (50/200 SMA)', breakdown.trendComponent),
-                  factorRow('RSI(14)', breakdown.rsiComponent),
-                  factorRow('Drawdown from 1y high', breakdown.drawdownComponent),
-                  factorRow('MACD momentum', breakdown.macdComponent),
-                  factorRow('Volume trend', breakdown.volumeComponent),
-                  factorRow('Bollinger position', breakdown.bollingerComponent),
+                  for (final factor in signals.buyFactors) factorScoreRow(factor),
+                ])),
+                const SizedBox(height: 12),
+                card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('SELL SCORE BREAKDOWN', style: TextStyle(letterSpacing: 1.5, fontSize: 12)),
+                  const SizedBox(height: 8),
+                  for (final factor in signals.sellFactors) factorScoreRow(factor),
                 ])),
               ],
               const SizedBox(height: 12),
@@ -1126,14 +1211,11 @@ class _HomeState extends State<Home> {
               cciPanel(),
               const SizedBox(height: 12),
               card(const Text(
-                  'SIGNAL RULES\n\n'
-                  'BUY WATCH: score 35 or below\n'
-                  'BUY CONFIRM CANDIDATE: score 25 or below\n'
-                  'SELL WATCH: score 78 or above\n'
-                  'SELL CONFIRM CANDIDATE: score 85 or above\n\n'
-                  'The radar score is a heuristic index, not a statistically calibrated probability. '
-                  'This standalone mode combines trend, momentum, volume and volatility '
-                  'signals purely from market data. On-chain and ETF flow factors are not included.',
+                  'SIGNAL RULES\\n\\n'
+                  'BUY SETUP: independent score from 0 to 100; higher means stronger potential bottom / rebound conditions.\\n'
+                  'SELL SETUP: independent score from 0 to 100; higher means stronger potential top / downside-risk conditions.\\n'
+                  'CONFIRMATION: separate 0 to 100 score measuring whether price and momentum support that direction.\\n\\n'
+                  'A setup score is not a probability and is not an entry instruction by itself. A strong setup without confirmation remains a watch. Buy and sell scores are not mathematical opposites and can both be low or elevated. Scores use daily market data including the current live candle. On-chain and ETF flow factors are not included.',
                   style: TextStyle(height: 1.5))),
               const SizedBox(height: 12),
               card(const Text(
