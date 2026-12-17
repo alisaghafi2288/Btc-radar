@@ -261,7 +261,7 @@ SignalScores signalScores(List<double> prices, List<double> volumes, [List<doubl
   final emaSpreadPct = ema21 == 0 ? 0.0 : (ema10 / ema21 - 1) * 100;
   final emaBuyScore = _bounded(emaSpreadPct / .75 * 100, 100);
   final emaSellScore = _bounded(-emaSpreadPct / .75 * 100, 100);
-  // Close-based 4% trailing exit from the highest close since the latest
+  // Close-based 3.5% trailing exit from the highest close since the latest
   // bullish EMA cross. This is independent of the mean-reversion setup scores.
   var lastCrossUpIndex = -1;
   for (var i = 1; i < ema10Series.length; i++) {
