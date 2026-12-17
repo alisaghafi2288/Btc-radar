@@ -167,21 +167,98 @@ class ElliottWavePanel extends StatelessWidget {
     return out.take(3).toList();
   }
 
+  // Scan the full available DAILY history. Lower timeframes are context only.
+  List<_Candidate> _scanFullCycles(List<_Pivot> p,List<_Pivot> h4,List<_Pivot> h1) {
+    final out=<_Candidate>[];
+    for(int start=0;start+5<p.length;start++){
+      final impulse=p.sublist(start,start+6);
+      final up=!impulse[0].high&&impulse[1].high&&!impulse[2].high&&impulse[3].high&&!impulse[4].high&&impulse[5].high;
+      final down=impulse[0].high&&!impulse[1].high&&impulse[2].high&&!impulse[3].high&&impulse[4].high&&!impulse[5].high;
+      if(!up&&!down)continue;
+      final w1=(impulse[1].p-impulse[0].p).abs(),w2=(impulse[2].p-impulse[1].p).abs();
+      final w3=(impulse[3].p-impulse[2].p).abs(),w4=(impulse[4].p-impulse[3].p).abs();
+      final w5=(impulse[5].p-impulse[4].p).abs();
+      final rule2=up?impulse[2].p>impulse[0].p:impulse[2].p<impulse[0].p;
+      final rule3=w3>=math.min(w1,w5);
+      final overlap=up?impulse[4].p<=impulse[1].p:impulse[4].p>=impulse[1].p;
+      final rule5=up?impulse[5].p>impulse[3].p:impulse[5].p<impulse[3].p;
+      if(!(rule2&&rule3&&!overlap&&rule5))continue;
+      final correction=<_Pivot>[impulse[5]];
+      for(final pivot in p.skip(start+6)){
+        if(correction.length>=6)break;
+        if(pivot.high==correction.last.high)continue;
+        correction.add(pivot);
+      }
+      final full=[...impulse,...correction.skip(1)];
+      final labels=<String>['0','1','2','3','4','5'];
+      String correctionType='Correction developing';
+      String stage='Wave 5 completed; waiting for a confirmed corrective leg.';
+      double score=70;
+      if(correction.length>=2){labels.add('A');stage='Wave A identified; correction is developing.';score+=2;}
+      if(correction.length>=3){labels.add('B');stage='Wave B identified; wave C is not yet confirmed.';score+=2;}
+      if(correction.length>=4){
+        labels.add('C');
+        final a=(correction[1].p-correction[0].p).abs();
+        final b=(correction[2].p-correction[1].p).abs();
+        final c=(correction[3].p-correction[2].p).abs();
+        final br=a==0?0:b/a,cr=a==0?0:c/a;
+        final bBeyond=up?correction[2].p>correction[0].p:correction[2].p<correction[0].p;
+        final cBeyond=up?correction[3].p<correction[1].p:correction[3].p>correction[1].p;
+        if(br>=.382&&br<=.786&&!bBeyond&&cBeyond&&cr>=.618&&cr<=1.618){
+          correctionType='Zigzag ABC candidate (5-3-5)';score+=12;
+        }else if(br>=.9&&br<=1.05&&cBeyond&&cr>=.618&&cr<=1.0){
+          correctionType='Regular flat ABC candidate (3-3-5)';score+=10;
+        }else if(br>1.05&&bBeyond&&cBeyond&&cr>1&&cr<=2.618){
+          correctionType='Expanded flat ABC candidate (3-3-5)';score+=9;
+        }else if(br>=1&&!cBeyond&&cr>=.618&&cr<=1){
+          correctionType='Running flat candidate (3-3-5)';score+=5;
+        }else{
+          correctionType='ABC-shaped correction; subtype unconfirmed';
+        }
+        stage='A-B-C pivots detected; validate internal subdivisions before treating the correction as complete.';
+      }
+      if(correction.length==5){labels.add('D');stage='Triangle-like correction through D; E is not yet confirmed.';}
+      if(correction.length>=6){
+        labels.addAll(['D','E']);
+        final highs=correction.where((v)=>v.high).map((v)=>v.p).toList();
+        final lows=correction.where((v)=>!v.high).map((v)=>v.p).toList();
+        if(highs.length==3&&lows.length==3){
+          final contracting=highs[2]<highs[0]&&lows[2]>lows[0];
+          final expanding=highs[2]>highs[0]&&lows[2]<lows[0];
+          if(contracting||expanding){
+            correctionType=contracting?'Contracting triangle A-B-C-D-E candidate':'Expanding triangle A-B-C-D-E candidate';
+            stage='Five alternating triangle legs detected; internal 3-wave subdivisions still need confirmation.';
+            score+=8;
+          }else{correctionType='Five-leg correction; triangle subtype unconfirmed';}
+        }
+      }
+      final fib=w3/w1;
+      final alt=_alternates(impulse);
+      final notes='Complete historical daily impulse 1–5 followed by its subsequent correction. ${up?'Bullish':'Bearish'} impulse hard rules pass; wave-2 ${(w2/w1*100).toStringAsFixed(1)}%, wave-3/wave-1 ${fib.toStringAsFixed(2)}, wave-4/wave-3 ${(w4/w3*100).toStringAsFixed(1)}%. Alternation: ${alt?'present':'not clear'}. Correction: $correctionType. $stage 4H/1H are supporting context only (4H pivots: ${h4.length}; 1H pivots: ${h1.length}); the displayed count and labels are DAILY.';
+      out.add(_Candidate('Complete impulse 1–5 + correction',up?'BULLISH':'BEARISH',notes,full,labels,score.clamp(0,96).toDouble(),impulse[0].p));
+    }
+    out.sort((a,b){
+      final byEnd=b.pivots.last.i.compareTo(a.pivots.last.i);
+      return byEnd!=0?byEnd:b.score.compareTo(a.score);
+    });
+    return out.take(3).toList();
+  }
+
   @override Widget build(BuildContext context){
-    final n=math.min(180,closes.length).toInt(),start=closes.length-n;
+    final n=closes.length,start=0;
     if(n<20||opens.length<closes.length||highs.length<closes.length||lows.length<closes.length)return const SizedBox.shrink();
     final raw=_zigzag(highs.sublist(start),lows.sublist(start));
     final p=raw.map((v)=>_Pivot(v.i+start,v.p,v.high)).toList();
     final h4=_closePivots(fourHourCloses),h1=_closePivots(oneHourCloses);
-    final candidates=_scan(p,h4,h1);
+    final fullCycles=_scanFullCycles(p,h4,h1);\n    final candidates=fullCycles.isNotEmpty?fullCycles:_scan(p,h4,h1);
     final bars=<CandlestickSpot>[for(int i=start;i<closes.length;i++)CandlestickSpot(x:(i-start).toDouble(),open:opens[i],high:highs[i],low:lows[i],close:closes[i])];
     final lo=bars.map((v)=>v.low).reduce(math.min),hi=bars.map((v)=>v.high).reduce(math.max),span=math.max(1.0,hi-lo).toDouble();
     final primary=candidates.isEmpty?null:candidates.first;
     return Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      const Text('ELLIOTT WAVE ENGINE — MULTI-DEGREE CANDIDATES',style:TextStyle(fontSize:12,letterSpacing:1.0,fontWeight:FontWeight.bold)),
+      const Text('ELLIOTT WAVE — DAILY COMPLETE CYCLE',style:TextStyle(fontSize:12,letterSpacing:1.0,fontWeight:FontWeight.bold)),
       const SizedBox(height:6),
       Text(primary==null?'NO RULE-VALID COUNT FOUND':'PRIMARY: ${primary.name} • ${primary.dir}',style:const TextStyle(fontWeight:FontWeight.w900,color:Color(0xffffd166))),
-      Text('Daily pivots: ${p.length} • 4h pivots: ${h4.length} • 1h pivots: ${h1.length}',style:const TextStyle(color:Colors.white60,fontSize:10)),
+      Text('DAILY history: ${closes.length} candles • Daily pivots: ${p.length} • 4H/1H: validation context only',style:const TextStyle(color:Colors.white60,fontSize:10)),
       const SizedBox(height:10),
       SizedBox(height:240,child:Stack(children:[
         Positioned.fill(child:CandlestickChart(CandlestickChartData(candlestickSpots:bars,minX:0,maxX:math.max(1,bars.length-1).toDouble(),minY:lo-span*.07,maxY:hi+span*.07,gridData:const FlGridData(show:false),titlesData:const FlTitlesData(show:false),borderData:FlBorderData(show:false),candlestickTouchData:CandlestickTouchData(enabled:true,touchTooltipData:CandlestickTouchTooltipData(fitInsideHorizontally:true,fitInsideVertically:true))))),
@@ -194,8 +271,8 @@ class ElliottWavePanel extends StatelessWidget {
         Text('Invalidation / origin: ${candidates[i].invalidation.toStringAsFixed(2)}',style:const TextStyle(color:Colors.orangeAccent,fontSize:10)),
       ])),
       const SizedBox(height:8),
-      const Text('Rules checked: impulse hard rules • diagonal overlap/wedge • zigzag • regular/expanded/running flats • contracting/expanding/running triangles • W-X-Y / W-X-Y-X-Z candidates • alternation • Fibonacci ratios • lower-timeframe pivot context.',style:TextStyle(color:Colors.white54,fontSize:10)),
-      const Text('IMPORTANT: Scores rank rule-fit candidates; they are not probabilities. 4h/1h close pivots provide context, not proof of internal 3/5 subdivisions. Degree assignment, channeling, exact triangle/combination taxonomy and manual Elliott validation remain analyst checks.',style:TextStyle(color:Colors.orangeAccent,fontSize:10)),
+      const Text('Daily full-history impulse scan • 1–5 hard rules • post-wave-5 correction scan • zigzag/flat/triangle candidates • alternation and Fibonacci context.',style:TextStyle(color:Colors.white54,fontSize:10)),
+      const Text('DISPLAY RULE: The chart and all wave labels use DAILY candles only. 4H and 1H are supporting validation inputs and are never shown as the final Elliott count. Scores rank structural fit; they are not probabilities. Internal 3/5 subdivisions and exact correction taxonomy still require confirmation.',style:TextStyle(color:Colors.orangeAccent,fontSize:10)),
     ])));
   }
 }
