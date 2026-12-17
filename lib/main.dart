@@ -55,7 +55,9 @@ double rsi(List<double> x, int n) {
     final d = x[i] - x[i - 1];
     if (d > 0) gains += d; else losses -= d;
   }
+  if (gains == 0 && losses == 0) return 50;
   if (losses == 0) return 100;
+  if (gains == 0) return 0;
   final rs = (gains / n) / (losses / n);
   return 100 - (100 / (1 + rs));
 }
@@ -345,7 +347,13 @@ List<double?> rsiAligned(List<double> prices, [int period = 4]) {
       if (delta > 0) { gains += delta; } else { losses -= delta; }
     }
     final gain = gains / period, loss = losses / period;
-    out[i] = loss == 0 ? 100 : 100 - 100 / (1 + gain / loss);
+    out[i] = gain == 0 && loss == 0
+        ? 50
+        : loss == 0
+            ? 100
+            : gain == 0
+                ? 0
+                : 100 - 100 / (1 + gain / loss);
   }
   return out;
 }
