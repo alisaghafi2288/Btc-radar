@@ -1,104 +1,222 @@
 import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
-class _WavePivot { final int index; final double price; final bool high; const _WavePivot(this.index,this.price,this.high); }
-class _WaveCount { final List<_WavePivot> pivots; final List<String> labels; final String direction,status; final double invalidation; const _WaveCount(this.pivots,this.labels,this.direction,this.status,this.invalidation); }
-class ElliottWavePanel extends StatelessWidget {
- final List<double> opens,highs,lows,closes;
- const ElliottWavePanel({super.key,required this.opens,required this.highs,required this.lows,required this.closes});
- List<_WavePivot> _pivots(){
-  if(closes.length<20)return [];
-  const reversal=.04,minBars=5; final out=<_WavePivot>[]; int ei=0; double ex=closes.first; bool high=true,init=false;
-  for(int i=1;i<closes.length;i++){
-   if(!init){if(closes[i]>ex){ex=closes[i];ei=i;} if(closes[i]<=ex*(1-reversal)&&i-ei>=minBars){out.add(_WavePivot(ei,ex,true));high=false;init=true;ex=closes[i];ei=i;}}
-   else if(high){if(closes[i]>ex){ex=closes[i];ei=i;} if(closes[i]<=ex*(1-reversal)&&i-ei>=minBars){out.add(_WavePivot(ei,ex,true));high=false;ex=closes[i];ei=i;}}
-   else{if(closes[i]<ex){ex=closes[i];ei=i;} if(closes[i]>=ex*(1+reversal)&&i-ei>=minBars){out.add(_WavePivot(ei,ex,false));high=true;ex=closes[i];ei=i;}}
-  } return out;
- }
- _WaveCount _count(List<_WavePivot> all){
-  // First test corrective structures using their own pivot counts and rules.
-  if(all.length>=6){
-   final t=all.sublist(all.length-6);
-   final legs=<double>[for(int i=1;i<t.length;i++)(t[i].price-t[i-1].price).abs()];
-   final contracting=legs[2]<legs[0]&&legs[3]<legs[1]&&legs[4]<legs[2]&&
-     ((t[0].high&&t[2].high&&t[4].high&&t[1].price<t[3].price&&t[3].price<t[5].price)||
-      (!t[0].high&&!t[2].high&&!t[4].high&&t[1].price>t[3].price&&t[3].price>t[5].price));
-   if(contracting){
-    return _WaveCount(t,['0','A','B','C','D','E'],'CORRECTIVE',
-     'Contracting triangle candidate (A–B–C–D–E): alternating swings contract and boundaries converge. Check larger-degree context; triangles usually precede the final motive leg.',
-     t.first.price);
-   }
-  }
-  if(all.length>=4){
-   final p=all.sublist(all.length-4);
-   final down=p[0].high&&!p[1].high&&p[2].high&&!p[3].high;
-   final up=!p[0].high&&p[1].high&&!p[2].high&&p[3].high;
-   if(down||up){
-    final a=(p[1].price-p[0].price).abs();
-    final b=(p[2].price-p[1].price).abs();
-    final c=(p[3].price-p[2].price).abs();
-    if(a>0&&b>0){
-     final bRatio=b/a, cRatio=c/a;
-     final beyondA=down?p[3].price<p[1].price:p[3].price>p[1].price;
-     final flatB=bRatio>=.90;
-     final zigzagB=bRatio>=.382&&bRatio<=.786;
-     final flatC=flatB&&beyondA&&cRatio>=.618&&cRatio<=2.0;
-     final zigzagC=zigzagB&&beyondA&&cRatio>=.618&&cRatio<=1.618;
-     if(zigzagC||flatC){
-      final kind=flatC?'FLAT':'ZIGZAG';
-      final trend=down?'DOWN':'UP';
-      return _WaveCount(p,['0','A','B','C'],'CORRECTIVE',
-       '$kind correction candidate ($trend): B retracement ${(bRatio*100).toStringAsFixed(0)}%, C/A length ${(cRatio*100).toStringAsFixed(0)}%. Swing-level check only; internal 3-3-5 / 5-3-5 subdivisions need lower-degree data.',
-       p.first.price);
-     }
-    }
-   }
-  }
-  // Motive impulse: apply the core Elliott impulse constraints.
-  final p=all.length>6?all.sublist(all.length-6):all;
-  if(p.length<6)return _WaveCount(p,[],'—','Waiting for six confirmed daily pivots. No count is forced.',double.nan);
-  final up=!p[0].high&&p[1].high&&!p[2].high&&p[3].high&&!p[4].high&&p[5].high;
-  final dn=p[0].high&&!p[1].high&&p[2].high&&!p[3].high&&p[4].high&&!p[5].high;
-  bool ok=false;String dir='—';double inv=double.nan;
-  if(up){
-   final w1=p[1].price-p[0].price,w3=p[3].price-p[2].price,w5=p[5].price-p[4].price;
-   ok=p[2].price>p[0].price&&p[3].price>p[1].price&&p[4].price>p[1].price&&p[5].price>p[3].price&&w3>=math.min(w1,w5);
-   dir='BULLISH';inv=p[0].price;
-  }else if(dn){
-   final w1=p[0].price-p[1].price,w3=p[2].price-p[3].price,w5=p[4].price-p[5].price;
-   ok=p[2].price<p[0].price&&p[3].price<p[1].price&&p[4].price<p[1].price&&p[5].price<p[3].price&&w3>=math.min(w1,w5);
-   dir='BEARISH';inv=p[0].price;
-  }
-  if(!ok)return _WaveCount(p,[],'—','No rule-valid impulse or clear ABC/triangle correction in the latest confirmed pivots. No forced labels.',double.nan);
-  return _WaveCount(p,['0','1','2','3','4','5'],dir,'Provisional 1–5 impulse candidate: wave 2 does not pass wave 1 origin, wave 3 is not shortest, and wave 4 does not overlap wave 1 territory.',inv);
- }
- @override Widget build(BuildContext context){
-  final start=math.max(0,closes.length-180).toInt(); final piv=_pivots().where((p)=>p.index>=start).toList(); final c=_count(piv);
-  final bars=<CandlestickSpot>[for(int i=start;i<closes.length;i++)CandlestickSpot(x:(i-start).toDouble(),open:opens[i],high:highs[i],low:lows[i],close:closes[i])];
-  if(bars.isEmpty)return const SizedBox.shrink(); final lo=bars.map((e)=>e.low).reduce(math.min),hi=bars.map((e)=>e.high).reduce(math.max);final span=math.max(1.0,hi-lo).toDouble();
-  return Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-   const Text('ELLIOTT WAVE — BTC / USD • DAILY',style:TextStyle(fontSize:12,letterSpacing:1.1,fontWeight:FontWeight.bold)),
-   const SizedBox(height:6),Text(c.direction=='—'?'COUNT: NOT CONFIRMED':'PRIMARY CANDIDATE: ${c.direction}',style:TextStyle(fontWeight:FontWeight.w900,color:c.direction=='BULLISH'?Colors.greenAccent:c.direction=='BEARISH'?Colors.redAccent:Colors.white70)),
-   const SizedBox(height:4),Text(c.status,style:const TextStyle(color:Colors.white70,fontSize:11)),const SizedBox(height:12),
-   SizedBox(height:245,child:Stack(children:[
-    Positioned.fill(child:CandlestickChart(CandlestickChartData(candlestickSpots:bars,minX:0,maxX:math.max(1,bars.length-1).toDouble(),minY:lo-span*.07,maxY:hi+span*.07,gridData:const FlGridData(show:false),titlesData:const FlTitlesData(show:false),borderData:FlBorderData(show:false),candlestickTouchData:CandlestickTouchData(enabled:true,touchTooltipData:CandlestickTouchTooltipData(fitInsideHorizontally:true,fitInsideVertically:true))))),
-    Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:_WaveLabelPainter(pivots:c.pivots,labels:c.labels,startIndex:start,minPrice:lo-span*.07,maxPrice:hi+span*.07,maxIndex:math.max(1,bars.length-1).toDouble())))),
-   ])),
-   const SizedBox(height:8),if(c.invalidation.isFinite)Text('Impulse invalidation: ${c.invalidation.toStringAsFixed(0)}',style:const TextStyle(color:Colors.orangeAccent,fontWeight:FontWeight.bold)),
-   const Text('Impulse + ABC zigzag/flat + contracting triangle checks • ZigZag 4% • last 180 daily candles',style:const TextStyle(color:Colors.white54,fontSize:10)),
-   const SizedBox(height:4),const Text('Automated swing-level candidate, not a complete professional Elliott count. Internal subdivisions, diagonals, double/triple combinations and alternation require deeper multi-degree analysis; verify before trading.',style:TextStyle(color:Colors.white38,fontSize:10)),
-  ])));
- }
+
+/// Rule-based Elliott candidate engine. It deliberately reports alternatives and
+/// uncertainty: OHLC pivots cannot prove lower-degree 3/5 subdivisions.
+class _Pivot {
+  final int i; final double p; final bool high;
+  const _Pivot(this.i,this.p,this.high);
 }
-class _WaveLabelPainter extends CustomPainter{
- final List<_WavePivot> pivots;final List<String> labels;final int startIndex;final double minPrice,maxPrice,maxIndex;
- _WaveLabelPainter({required this.pivots,required this.labels,required this.startIndex,required this.minPrice,required this.maxPrice,required this.maxIndex});
- @override void paint(Canvas canvas,Size size){
-  final paint=Paint()..color=const Color(0xfff2a900)..strokeWidth=1.5;
-  for(int i=1;i<pivots.length;i++){final a=pivots[i-1],b=pivots[i];final ax=(a.index-startIndex)/maxIndex*size.width,bx=(b.index-startIndex)/maxIndex*size.width;final ay=size.height-(a.price-minPrice)/(maxPrice-minPrice)*size.height,by=size.height-(b.price-minPrice)/(maxPrice-minPrice)*size.height;canvas.drawLine(Offset(ax,ay),Offset(bx,by),paint);}
-  for(int i=0;i<pivots.length;i++){final p=pivots[i];final x=(p.index-startIndex)/maxIndex*size.width,y=size.height-(p.price-minPrice)/(maxPrice-minPrice)*size.height;canvas.drawCircle(Offset(x,y),3.2,Paint()..color=const Color(0xfff2a900));
-   if(labels.length==pivots.length){final tp=TextPainter(text:TextSpan(text:labels[i],style:const TextStyle(color:Color(0xffffd166),fontSize:12,fontWeight:FontWeight.w900,shadows:[Shadow(color:Colors.black,blurRadius:3)])),textDirection:TextDirection.ltr)..layout();tp.paint(canvas,Offset((x-tp.width/2).clamp(0,size.width-tp.width),(y+(p.high?-19:5)).clamp(0,size.height-tp.height)));}
+class _Candidate {
+  final String name,dir,notes;
+  final List<_Pivot> pivots;
+  final List<String> labels;
+  final double score,invalidation;
+  const _Candidate(this.name,this.dir,this.notes,this.pivots,this.labels,this.score,this.invalidation);
+}
+class ElliottWavePanel extends StatelessWidget {
+  final List<double> opens,highs,lows,closes,fourHourCloses,oneHourCloses;
+  const ElliottWavePanel({super.key,required this.opens,required this.highs,required this.lows,required this.closes,required this.fourHourCloses,required this.oneHourCloses});
+
+  double _ratio(double a,double b)=>a.abs()<1e-9?0:b.abs()/a.abs();
+  List<_Pivot> _zigzag(List<double> hi,List<double> lo,{double reversal=.035,int minBars=3}) {
+    if(hi.length<12||hi.length!=lo.length)return [];
+    final out=<_Pivot>[];
+    int exi=0; double ex=hi[0]; bool seekLow=false,started=false;
+    for(int i=1;i<hi.length;i++){
+      if(!started){
+        if(hi[i]>ex){ex=hi[i];exi=i;}
+        if(lo[i]<=ex*(1-reversal)&&i-exi>=minBars){
+          out.add(_Pivot(exi,ex,true)); ex=lo[i];exi=i;seekLow=false;started=true;
+        }
+      } else if(!seekLow){
+        if(lo[i]<ex){ex=lo[i];exi=i;}
+        if(hi[i]>=ex*(1+reversal)&&i-exi>=minBars){
+          out.add(_Pivot(exi,ex,false));ex=hi[i];exi=i;seekLow=true;
+        }
+      } else {
+        if(hi[i]>ex){ex=hi[i];exi=i;}
+        if(lo[i]<=ex*(1-reversal)&&i-exi>=minBars){
+          out.add(_Pivot(exi,ex,true));ex=lo[i];exi=i;seekLow=false;
+        }
+      }
+    }
+    if(out.isNotEmpty && out.last.i!=exi)out.add(_Pivot(exi,ex,seekLow));
+    return out;
   }
- }
- @override bool shouldRepaint(covariant _WaveLabelPainter old)=>old.pivots!=pivots||old.labels!=labels||old.startIndex!=startIndex;
+  List<_Pivot> _closePivots(List<double> x,{double reversal=.025}) {
+    if(x.length<20)return [];
+    final h=List<double>.from(x),l=List<double>.from(x);
+    return _zigzag(h,l,reversal:reversal,minBars:2);
+  }
+  bool _alternates(List<_Pivot> p) {
+    if(p.length<6)return false;
+    final a=(p[2].p-p[1].p).abs(),b=(p[4].p-p[3].p).abs();
+    final d1=(p[2].i-p[1].i).abs().toDouble(),d2=(p[4].i-p[3].i).abs().toDouble();
+    return (a-b).abs()/math.max(a,b)>.18 || (d1-d2).abs()/math.max(d1,d2)>.25;
+  }
+  String _fibNote(double r) {
+    if(r>=.382&&r<=.5)return 'Fib retracement zone 38.2–50%';
+    if(r>.5&&r<=.618)return 'Fib retracement zone 50–61.8%';
+    if(r>.618&&r<=.786)return 'Deep Fib retracement 61.8–78.6%';
+    if(r>=.9&&r<=1.0)return 'Near-complete retracement 90–100%';
+    return 'Outside common retracement bands';
+  }
+  List<_Candidate> _scan(List<_Pivot> p,List<_Pivot> h4,List<_Pivot> h1) {
+    final out=<_Candidate>[];
+    if(p.length>=6){
+      final q=p.sublist(p.length-6);
+      final up=!q[0].high&&q[1].high&&!q[2].high&&q[3].high&&!q[4].high&&q[5].high;
+      final dn=q[0].high&&!q[1].high&&q[2].high&&!q[3].high&&q[4].high&&!q[5].high;
+      if(up||dn){
+        final w1=(q[1].p-q[0].p).abs(),w2=(q[2].p-q[1].p).abs(),w3=(q[3].p-q[2].p).abs(),w4=(q[4].p-q[3].p).abs(),w5=(q[5].p-q[4].p).abs();
+        final r2=_ratio(w1,w2),r4=_ratio(w3,w4),r3=_ratio(w1,w3);
+        final rule2=up?q[2].p>q[0].p:q[2].p<q[0].p;
+        final rule3=w3>=math.min(w1,w5);
+        final overlap=up?q[4].p<=q[1].p:q[4].p>=q[1].p;
+        final rule5=up?q[5].p>q[3].p:q[5].p<q[3].p;
+        final base=rule2&&rule3&&rule5&&!overlap;
+        if(base){
+          final alt=_alternates(q);
+          final fib=r3>=1.0&&r3<=2.618;
+          final degree4=h4.length>=5,degree1=h1.length>=8;
+          final score=(72+(fib?8:0)+(alt?7:0)+(degree4?4:0)+(degree1?4:0)).clamp(0,96).toDouble();
+          out.add(_Candidate('Motive impulse 1–5',up?'BULLISH':'BEARISH',
+            'Hard checks passed: wave 2 does not exceed origin of 1; wave 3 is not shortest; wave 4 does not overlap wave 1. Wave-2: ${(r2*100).toStringAsFixed(1)}%; wave-4: ${(r4*100).toStringAsFixed(1)}%. ${_fibNote(r2)}. Wave-3/1 extension: ${r3.toStringAsFixed(2)}. Alternation: ${alt?'present':'not clearly demonstrated'}. Lower timeframe pivot counts: 4h ${h4.length}, 1h ${h1.length}; internal subdivisions require further confirmation.',
+            q,['0','1','2','3','4','5'],score,q[0].p));
+        }
+        // Leading/ending diagonal candidates allow wave-4 overlap and contracting wedge.
+        final contraction=w5<w3&&w3<w1;
+        final wedge=up?(q[5].p-q[3].p)<(q[3].p-q[1].p):(q[3].p-q[5].p)<(q[1].p-q[3].p);
+        if(rule2&&overlap&&contraction&&wedge){
+          out.add(_Candidate('Diagonal — leading/ending candidate',up?'BULLISH':'BEARISH',
+            'Overlap is allowed for diagonals; legs contract and trend boundaries converge. To distinguish leading from ending, confirm position in larger-degree structure and internal 5-3-5-3-5 or 3-3-3-3-3 subdivisions on lower timeframes.',
+            q,['0','1','2','3','4','5'],69,q[0].p));
+        }
+      }
+    }
+    // A-B-C correction family, including regular/expanded/running flats and zigzags.
+    if(p.length>=4){
+      final q=p.sublist(p.length-4);
+      final dn=q[0].high&&!q[1].high&&q[2].high&&!q[3].high;
+      final up=!q[0].high&&q[1].high&&!q[2].high&&q[3].high;
+      if(dn||up){
+        final a=(q[1].p-q[0].p).abs(),b=(q[2].p-q[1].p).abs(),c=(q[3].p-q[2].p).abs();
+        final rb=_ratio(a,b),rc=_ratio(a,c),beyond=dn?q[3].p<q[1].p:q[3].p>q[1].p;
+        final against=dn?q[2].p>q[0].p:q[2].p<q[0].p;
+        if(rb>=.382&&rb<=.786&&beyond&&rc>=.618&&rc<=1.618){
+          out.add(_Candidate('Zigzag ABC (5-3-5)',up?'UP':'DOWN',
+            'B/A ${(rb*100).toStringAsFixed(1)}%; C/A ${rc.toStringAsFixed(2)}. Ratio geometry fits zigzag; validate 5-3-5 subdivisions.',
+            q,['0','A','B','C'],82,q[0].p));
+        }
+        if(rb>=.9&&rb<=1.05&&beyond&&rc>=.618&&rc<=1.0){
+          out.add(_Candidate('Regular flat ABC (3-3-5)',up?'UP':'DOWN',
+            'B retraces 90–105% of A; C ends beyond A and is not materially extended. Validate 3-3-5 internal subdivisions.',
+            q,['0','A','B','C'],80,q[0].p));
+        }
+        if(rb>=1.05&&beyond&&rc>1.0&&rc<=2.618){
+          out.add(_Candidate('Expanded flat ABC (3-3-5)',up?'UP':'DOWN',
+            'B exceeds the start of A and C extends beyond A. B/A ${rb.toStringAsFixed(2)}, C/A ${rc.toStringAsFixed(2)}. Check 3-3-5 subdivisions.',
+            q,['0','A','B','C'],79,q[0].p));
+        }
+        if(rb>=1.0&&!beyond&&against&&rc>=.618&&rc<=1.0){
+          out.add(_Candidate('Running flat ABC (3-3-5)',up?'UP':'DOWN',
+            'B exceeds the start of A while C fails to reach the end of A. Rare pattern; require strong trend context and confirmed 3-3-5 subdivision.',
+            q,['0','A','B','C'],65,q[0].p));
+        }
+      }
+    }
+    // Triangles: five alternating 3-wave legs; contracting, expanding and running variants.
+    if(p.length>=6){
+      final q=p.sublist(p.length-6);
+      final alternating=List<bool>.generate(5,(i)=>q[i].high!=q[i+1].high).every((v)=>v);
+      if(alternating){
+        final highs=q.where((v)=>v.high).map((v)=>v.p).toList(),lows=q.where((v)=>!v.high).map((v)=>v.p).toList();
+        if(highs.length==3&&lows.length==3){
+          final hc=highs[2]-highs[0],lc=lows[2]-lows[0];
+          final contracting=hc<0&&lc>0,expanding=hc>0&&lc<0;
+          final running=(q[0].high?q[2].p>q[0].p:q[2].p<q[0].p);
+          if(contracting||expanding||running){
+            final kind=contracting?'Contracting triangle':expanding?'Expanding triangle':'Running triangle';
+            out.add(_Candidate('$kind A–B–C–D–E (3-3-3-3-3)',contracting?'NEUTRAL':(q.last.high?'UP':'DOWN'),
+              'Five alternating legs detected. Boundary behavior: ${contracting?'converging':expanding?'diverging':'running / irregular'}. Confirm each leg subdivides into three and verify triangle location (normally wave 4, B, or X); running/expanding forms are uncommon.',
+              q,['A','B','C','D','E','E'],contracting?76:expanding?63:59,q.first.p));
+          }
+        }
+      }
+    }
+    // W-X-Y / W-X-Y-X-Z combination candidates: two/three corrective complexes.
+    for(final count in [7,9]){
+      if(p.length<count){
+        continue;
+      }
+      final q=p.sublist(p.length-count);
+      final swings=List<double>.generate(count-1,(i)=>(q[i+1].p-q[i].p).abs());
+      final alternates=List<bool>.generate(count-1,(i)=>q[i].high!=q[i+1].high).every((x)=>x);
+      final net=(q.last.p-q.first.p).abs(),gross=swings.fold<double>(0,(a,b)=>a+b);
+      if(alternates&&gross>0&&net/gross<.48){
+        final labels=count==7?['0','W','X','Y','X','Y','Y']:['0','W','X','Y','X','Z','Z','Z','Z'];
+        out.add(_Candidate(count==7?'Double combination W-X-Y candidate':'Triple combination W-X-Y-X-Z candidate',
+          q.last.p>=q.first.p?'UP':'DOWN',
+          'Complex corrective sequence with alternating connector swings and limited net progress. This is only a structural flag: each W/Y/Z must independently resolve as zigzag, flat or triangle; connectors X must be corrective.',
+          q,labels,count==7?61:54,q.first.p));
+      }
+    }
+    out.sort((a,b)=>b.score.compareTo(a.score));
+    return out.take(3).toList();
+  }
+
+  @override Widget build(BuildContext context){
+    final n=math.min(180,closes.length).toInt(),start=closes.length-n;
+    if(n<20||opens.length<closes.length||highs.length<closes.length||lows.length<closes.length)return const SizedBox.shrink();
+    final raw=_zigzag(highs.sublist(start),lows.sublist(start));
+    final p=raw.map((v)=>_Pivot(v.i+start,v.p,v.high)).toList();
+    final h4=_closePivots(fourHourCloses),h1=_closePivots(oneHourCloses);
+    final candidates=_scan(p,h4,h1);
+    final bars=<CandlestickSpot>[for(int i=start;i<closes.length;i++)CandlestickSpot(x:(i-start).toDouble(),open:opens[i],high:highs[i],low:lows[i],close:closes[i])];
+    final lo=bars.map((v)=>v.low).reduce(math.min),hi=bars.map((v)=>v.high).reduce(math.max),span=math.max(1.0,hi-lo).toDouble();
+    final primary=candidates.isEmpty?null:candidates.first;
+    return Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('ELLIOTT WAVE ENGINE — MULTI-DEGREE CANDIDATES',style:TextStyle(fontSize:12,letterSpacing:1.0,fontWeight:FontWeight.bold)),
+      const SizedBox(height:6),
+      Text(primary==null?'NO RULE-VALID COUNT FOUND':'PRIMARY: ${primary.name} • ${primary.dir}',style:const TextStyle(fontWeight:FontWeight.w900,color:Color(0xffffd166))),
+      Text('Daily pivots: ${p.length} • 4h pivots: ${h4.length} • 1h pivots: ${h1.length}',style:const TextStyle(color:Colors.white60,fontSize:10)),
+      const SizedBox(height:10),
+      SizedBox(height:240,child:Stack(children:[
+        Positioned.fill(child:CandlestickChart(CandlestickChartData(candlestickSpots:bars,minX:0,maxX:math.max(1,bars.length-1).toDouble(),minY:lo-span*.07,maxY:hi+span*.07,gridData:const FlGridData(show:false),titlesData:const FlTitlesData(show:false),borderData:FlBorderData(show:false),candlestickTouchData:CandlestickTouchData(enabled:true,touchTooltipData:CandlestickTouchTooltipData(fitInsideHorizontally:true,fitInsideVertically:true))))),
+        Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:_ElliottPainter(pivots:primary?.pivots??[],labels:primary?.labels??[],start:start,min:lo-span*.07,max:hi+span*.07,maxX:math.max(1,bars.length-1).toDouble())))),
+      ])),
+      if(candidates.isEmpty)const Text('No complete candidate passed the current structural filters. No wave labels are forced.',style:TextStyle(color:Colors.orangeAccent,fontSize:11)),
+      for(int i=0;i<candidates.length;i++)Padding(padding:const EdgeInsets.only(top:9),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text('${i==0?'PRIMARY':i==1?'ALTERNATE 1':'ALTERNATE 2'} • ${candidates[i].name} • ${candidates[i].score.toStringAsFixed(0)}/100',style:const TextStyle(fontWeight:FontWeight.bold,color:Color(0xffffd166),fontSize:11)),
+        Text(candidates[i].notes,style:const TextStyle(color:Colors.white70,fontSize:10)),
+        Text('Invalidation / origin: ${candidates[i].invalidation.toStringAsFixed(2)}',style:const TextStyle(color:Colors.orangeAccent,fontSize:10)),
+      ])),
+      const SizedBox(height:8),
+      const Text('Rules checked: impulse hard rules • diagonal overlap/wedge • zigzag • regular/expanded/running flats • contracting/expanding/running triangles • W-X-Y / W-X-Y-X-Z candidates • alternation • Fibonacci ratios • lower-timeframe pivot context.',style:TextStyle(color:Colors.white54,fontSize:10)),
+      const Text('IMPORTANT: Scores rank rule-fit candidates; they are not probabilities. 4h/1h close pivots provide context, not proof of internal 3/5 subdivisions. Degree assignment, channeling, exact triangle/combination taxonomy and manual Elliott validation remain analyst checks.',style:TextStyle(color:Colors.orangeAccent,fontSize:10)),
+    ])));
+  }
+}
+class _ElliottPainter extends CustomPainter{
+  final List<_Pivot> pivots;final List<String> labels;final int start;final double min,max,maxX;
+  _ElliottPainter({required this.pivots,required this.labels,required this.start,required this.min,required this.max,required this.maxX});
+  @override void paint(Canvas canvas,Size size){
+    if(pivots.isEmpty||max<=min)return;
+    final line=Paint()..color=const Color(0xfff2a900)..strokeWidth=1.5;
+    for(int i=1;i<pivots.length;i++){
+      final a=pivots[i-1],b=pivots[i];
+      final x1=(a.i-start)/maxX*size.width,x2=(b.i-start)/maxX*size.width;
+      final y1=size.height-(a.p-min)/(max-min)*size.height,y2=size.height-(b.p-min)/(max-min)*size.height;
+      canvas.drawLine(Offset(x1,y1),Offset(x2,y2),line);
+    }
+    for(int i=0;i<pivots.length&&i<labels.length;i++){
+      final p=pivots[i],x=(p.i-start)/maxX*size.width,y=size.height-(p.p-min)/(max-min)*size.height;
+      canvas.drawCircle(Offset(x,y),3,Paint()..color=const Color(0xffffd166));
+      final tp=TextPainter(text:TextSpan(text:labels[i],style:const TextStyle(color:Color(0xffffd166),fontSize:11,fontWeight:FontWeight.bold)),textDirection:TextDirection.ltr)..layout();
+      tp.paint(canvas,Offset((x-tp.width/2).clamp(0,size.width-tp.width),(y+(p.high?-17:4)).clamp(0,size.height-tp.height)));
+    }
+  }
+  @override bool shouldRepaint(covariant _ElliottPainter old)=>old.pivots!=pivots||old.labels!=labels||old.start!=start;
 }
