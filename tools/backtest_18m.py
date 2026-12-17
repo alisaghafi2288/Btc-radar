@@ -221,7 +221,7 @@ def signal_scores(prices, volumes, ema_mode='none'):
     # trend = persistent 10/21 ordering contributes a 10-point weighted factor;
     # cross = only a fresh crossover contributes that factor;
     # hybrid = trend state contributes to setup and a fresh cross to confirmation.
-    if ema_mode not in ('none', 'trend', 'cross', 'hybrid'):
+    if ema_mode not in ('none', 'trend', 'cross', 'hybrid', 'ema_cross', 'trail3', 'trail4', 'trail5'):
         raise ValueError(f'Unknown EMA mode: {ema_mode}')
     if ema_mode == 'trend':
         buy = [v * 0.9 for v in buy] + [ema_buy_factor]
@@ -329,6 +329,8 @@ def main():
     cash, qty = 1.0, 0.0
     in_position = False
     entry = None
+    position_peak = 0.0
+    trailing_pct = {'trail3': 0.03, 'trail4': 0.04, 'trail5': 0.05}.get(args.ema_mode, 0.0)
     trades, equity_curve, signal_rows = [], [], []
     buy_conditions = sell_conditions = 0
     exposure_days = 0
@@ -348,8 +350,16 @@ def main():
         score = signal_scores(prices, volumes, args.ema_mode)
         if score is None:
             continue
-        buy_signal = score["buy"] >= 70 and score["buy_confirmation"] >= 70
-        sell_signal = score["sell"] >= 70 and score["sell_confirmation"] >= 70
+        trailing_exit = False
+        if args.ema_mode in ('ema_cross', 'trail3', 'trail4', 'trail5'):
+            buy_signal = score["ema_cross_up"]
+            if in_position and trailing_pct > 0:
+                position_peak = max(position_peak, prices[-1])
+                trailing_exit = prices[-1] <= position_peak * (1.0 - trailing_pct)
+            sell_signal = score["ema_cross_down"] or trailing_exit
+        else:
+            buy_signal = score["buy"] >= 70 and score["buy_confirmation"] >= 70
+            sell_signal = score["sell"] >= 70 and score["sell_confirmation"] >= 70
         buy_conditions += int(buy_signal)
         sell_conditions += int(sell_signal)
         exec_bar = candles[j]
@@ -361,6 +371,7 @@ def main():
             qty = cash * (1.0 - fee) / exec_price
             cash = 0.0
             in_position = True
+            position_peak = exec_price
             entry = {
                 "date": exec_bar["date"], "price": exec_price,
                 "capital_before": before, "fee_rate": fee,
@@ -377,9 +388,12 @@ def main():
                                  datetime.fromisoformat(entry["date"])).days,
                 "net_return_pct": pct(proceeds / entry["capital_before"] - 1.0),
                 "net_pnl_on_initial_1x": round(pnl, 8),
-                "exit_reason": "confirmed_sell",
+                "exit_reason": ("ema_trailing_stop" if trailing_exit else
+                                "ema_cross_down" if args.ema_mode in ('ema_cross', 'trail3', 'trail4', 'trail5')
+                                else "confirmed_sell"),
             })
             cash, qty, in_position, entry = proceeds, 0.0, False, None
+            position_peak = 0.0
             action = "SELL"
 
         mark = exec_bar["close"]
@@ -396,6 +410,8 @@ def main():
             "ema_state": "BULLISH" if score["ema_bull"] else ("BEARISH" if score["ema_bear"] else "NEUTRAL"),
             "ema_cross": "BUY" if score["ema_cross_up"] else ("SELL" if score["ema_cross_down"] else ""),
             "ema_spread_pct": round(score["ema_spread_pct"], 5),
+            "ema_trailing_stop": round(position_peak * (1.0 - trailing_pct), 4) if in_position and trailing_pct > 0 else 0.0,
+            "ema_trailing_exit": trailing_exit,
             "executed_action_at_next_open": action,
             "execution_date": exec_bar["date"],
             "execution_open": exec_price,
@@ -458,6 +474,7 @@ def main():
             "exit": "SELL score >= 70 AND SELL confirmation >= 70",
             "ema_mode": args.ema_mode,
             "ema_rule": "EMA10 above EMA21 is bullish; EMA21 above EMA10 is bearish. Fresh crossovers are separately recorded.",
+            "trailing_exit_pct": pct(trailing_pct),
             "execution": "next daily candle open after completed signal candle",
             "shorting": False,
             "position_size": "100% of available equity per entry",
@@ -527,6 +544,7 @@ def main():
         "- Entry: BUY >= 70 and confirmation >= 70; next candle open",
         "- Exit: SELL >= 70 and confirmation >= 70; next candle open",
         f"- EMA 10/21 mode: {args.ema_mode} (10 above 21 = bullish; 21 above 10 = bearish)",
+        f"- Close-based trailing exit: {pct(trailing_pct):.2f}% below highest close since entry (if enabled)",
         f"- Fees: {pct(fee):.2f}% per side; slippage not included",
         "- No shorting, no stop loss, full-equity position sizing",
         "- Incomplete daily candle is excluded from signal calculation",
