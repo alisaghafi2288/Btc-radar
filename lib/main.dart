@@ -48,19 +48,37 @@ List<double> emaSeries(List<double> x, int n) {
   return out;
 }
 
-double rsi(List<double> x, int n) {
-  if (x.length <= n) return 50;
-  double gains = 0, losses = 0;
-  for (int i = x.length - n; i < x.length; i++) {
-    final d = x[i] - x[i - 1];
-    if (d > 0) gains += d; else losses -= d;
+// Wilder RSI series, aligned to input candle indices.
+List<double?> rsiSeries(List<double> prices, int period) {
+  final out = List<double?>.filled(prices.length, null);
+  if (period <= 0 || prices.length <= period) return out;
+  double averageGain = 0, averageLoss = 0;
+  for (int i = 1; i <= period; i++) {
+    final change = prices[i] - prices[i - 1];
+    if (change > 0) { averageGain += change; } else { averageLoss -= change; }
   }
-  if (gains == 0 && losses == 0) return 50;
-  if (losses == 0) return 100;
-  if (gains == 0) return 0;
-  final rs = (gains / n) / (losses / n);
-  return 100 - (100 / (1 + rs));
+  averageGain /= period;
+  averageLoss /= period;
+  double current() {
+    if (averageGain == 0 && averageLoss == 0) return 50;
+    if (averageLoss == 0) return 100;
+    if (averageGain == 0) return 0;
+    return 100 - 100 / (1 + averageGain / averageLoss);
+  }
+  out[period] = current();
+  for (int i = period + 1; i < prices.length; i++) {
+    final change = prices[i] - prices[i - 1];
+    final gain = change > 0 ? change : 0.0;
+    final loss = change < 0 ? -change : 0.0;
+    averageGain = (averageGain * (period - 1) + gain) / period;
+    averageLoss = (averageLoss * (period - 1) + loss) / period;
+    out[i] = current();
+  }
+  return out;
 }
+
+double rsi(List<double> x, int n) =>
+    x.length <= n ? 50 : (rsiSeries(x, n).last ?? 50);
 
 class StochRsiData {
   final List<double> k;
@@ -71,21 +89,15 @@ class StochRsiData {
 StochRsiData stochasticRsi(List<double> prices) {
   const period = 14;
   if (prices.length < 35) return StochRsiData([], []);
-  final rsis = <double>[];
-  for (int i = period; i < prices.length; i++) {
-    double gains = 0, losses = 0;
-    for (int j = i - period + 1; j <= i; j++) {
-      final delta = prices[j] - prices[j - 1];
-      if (delta > 0) { gains += delta; } else { losses -= delta; }
-    }
-    final gain = gains / period, loss = losses / period;
-    rsis.add(gain == 0 && loss == 0 ? 50 : loss == 0 ? 100 : 100 - 100 / (1 + gain / loss));
-  }
+  final rsis = rsiSeries(prices, period);
   final raw = <double>[];
-  for (int i = period - 1; i < rsis.length; i++) {
-    final w = rsis.sublist(i - period + 1, i + 1);
-    final low = w.reduce(math.min), high = w.reduce(math.max);
-    raw.add(high == low ? 50 : (rsis[i] - low) / (high - low) * 100);
+  // A 14-value Wilder RSI window first becomes available at candle 27.
+  for (int i = period * 2 - 1; i < prices.length; i++) {
+    final window = rsis.sublist(i - period + 1, i + 1)
+        .whereType<double>().toList();
+    if (window.length != period) continue;
+    final low = window.reduce(math.min), high = window.reduce(math.max);
+    raw.add(high == low ? 50 : (rsis[i]! - low) / (high - low) * 100);
   }
   final k = <double>[];
   for (int i = 2; i < raw.length; i++) {
@@ -338,25 +350,8 @@ class DivergenceSignal {
       this.firstIndex, this.secondIndex, this.bearish);
 }
 
-List<double?> rsiAligned(List<double> prices, [int period = 4]) {
-  final out = List<double?>.filled(prices.length, null);
-  for (int i = period; i < prices.length; i++) {
-    double gains = 0, losses = 0;
-    for (int j = i - period + 1; j <= i; j++) {
-      final delta = prices[j] - prices[j - 1];
-      if (delta > 0) { gains += delta; } else { losses -= delta; }
-    }
-    final gain = gains / period, loss = losses / period;
-    out[i] = gain == 0 && loss == 0
-        ? 50
-        : loss == 0
-            ? 100
-            : gain == 0
-                ? 0
-                : 100 - 100 / (1 + gain / loss);
-  }
-  return out;
-}
+List<double?> rsiAligned(List<double> prices, [int period = 4]) =>
+    rsiSeries(prices, period);
 
 List<double?> cciAligned(Market market) {
   final typical = <double>[
@@ -983,9 +978,9 @@ class _HomeState extends State<Home> {
               ])),
               const SizedBox(height: 12),
               Row(children: [
-                Expanded(child: metric('Bottom bias', '${100 - s}%', Icons.south_rounded)),
+                Expanded(child: metric('Bottom-zone index', '${100 - s}', Icons.south_rounded)),
                 const SizedBox(width: 10),
-                Expanded(child: metric('Top risk', '$s%', Icons.north_rounded))
+                Expanded(child: metric('Top-risk index', '$s', Icons.north_rounded))
               ]),
               const SizedBox(height: 12),
               card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1017,10 +1012,6 @@ class _HomeState extends State<Home> {
               const SizedBox(height: 12),
               chart(m!),
               const SizedBox(height: 12),
-              const Text('DAILY ELLIOTT VIEW', style: TextStyle(letterSpacing: 1.4, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 8),
-              chart(m!),
-              const SizedBox(height: 12),
               elliottDailyPanel(),
               const SizedBox(height: 12),
               divergencePanel(),
@@ -1037,6 +1028,7 @@ class _HomeState extends State<Home> {
                   'BUY CONFIRM CANDIDATE: score 25 or below\n'
                   'SELL WATCH: score 78 or above\n'
                   'SELL CONFIRM CANDIDATE: score 85 or above\n\n'
+                  'The radar score is a heuristic index, not a statistically calibrated probability. '
                   'This standalone mode combines trend, momentum, volume and volatility '
                   'signals purely from market data. On-chain and ETF flow factors are not included.',
                   style: TextStyle(height: 1.5))),
