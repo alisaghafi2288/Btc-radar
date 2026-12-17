@@ -25,10 +25,11 @@ class App extends StatelessWidget {
 
 class Market {
   final double price, change;
+  final List<double> opens;
   final List<double> prices;
   final List<double> volumes;
   final List<double> highs, lows;
-  Market(this.price, this.change, this.prices, this.volumes, this.highs, this.lows);
+  Market(this.price, this.change, this.opens, this.prices, this.volumes, this.highs, this.lows);
 }
 
 // ---------- Technical indicators ----------
@@ -264,6 +265,7 @@ class Api {
       return double.parse(value.toString());
     }
 
+    final opens = candles.map((c) => parseNumber(c[1])).toList();
     final prices = candles.map((c) => parseNumber(c[4])).toList();
     final volumes = candles.map((c) => parseNumber(c[5])).toList();
     final highs = candles.map((c) => parseNumber(c[2])).toList();
@@ -272,6 +274,7 @@ class Api {
     return Market(
       parseNumber(ticker['lastPrice']),
       parseNumber(ticker['priceChangePercent']),
+      opens,
       prices,
       volumes,
       highs,
@@ -513,38 +516,25 @@ class _HomeState extends State<Home> {
         Text(a, style: const TextStyle(color: Colors.white60, fontSize: 12))
       ]));
 
-  Widget chart(List<double> x) {
-    // Show the latest 60 daily candles; pinch to zoom and drag to inspect them.
-    final n = math.min(60, x.length).toInt();
-    final offset = x.length - n;
-    final p = x.sublist(offset);
-    final lo = p.reduce(math.min), hi = p.reduce(math.max);
+  Widget chart(Market market) {
+    // Display the latest 60 DAILY OHLC candles; pinch to zoom and drag to inspect.
+    final n = math.min(60, market.prices.length).toInt();
+    final offset = market.prices.length - n;
+    final candles = <CandlestickSpot>[
+      for (int i = offset; i < market.prices.length; i++)
+        CandlestickSpot(
+          x: (i - offset).toDouble(),
+          open: market.opens[i],
+          high: market.highs[i],
+          low: market.lows[i],
+          close: market.prices[i],
+        ),
+    ];
+    final lo = candles.map((c) => c.low).reduce(math.min);
+    final hi = candles.map((c) => c.high).reduce(math.max);
     final span = math.max(1.0, hi - lo).toDouble();
-    final signals = m == null ? <DivergenceSignal>[] : dailyDivergences(m!);
-    final markerBars = <LineChartBarData>[];
-    for (final signal in signals) {
-      final color = signal.bearish ? Colors.redAccent : Colors.greenAccent;
-      final points = [signal.firstIndex, signal.secondIndex]
-          .where((i) => i >= offset)
-          .map((i) => FlSpot((i - offset).toDouble(), x[i]))
-          .toList();
-      if (points.isNotEmpty) {
-        markerBars.add(LineChartBarData(
-          spots: points,
-          isCurved: false,
-          barWidth: 0,
-          color: color,
-          dotData: FlDotData(
-            show: true,
-            getDotPainter: (spot, percent, bar, index) =>
-                FlDotCirclePainter(radius: 5, color: color,
-                    strokeWidth: 1.5, strokeColor: Colors.white),
-          ),
-        ));
-      }
-    }
     return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('BTC PRICE — LAST 60 DAYS',
+      const Text('BTC PRICE — LAST 60 DAYS • DAILY CANDLES',
           style: TextStyle(letterSpacing: 1.2, fontSize: 12)),
       const SizedBox(height: 8),
       Row(mainAxisAlignment: MainAxisAlignment.end, children: [
@@ -568,7 +558,7 @@ class _HomeState extends State<Home> {
         ),
       ]),
       LayoutBuilder(builder: (context, constraints) => SizedBox(
-        height: 210,
+        height: 230,
         child: InteractiveViewer(
           transformationController: _priceChartTransform,
           minScale: 1,
@@ -578,33 +568,29 @@ class _HomeState extends State<Home> {
           constrained: true,
           child: SizedBox(
             width: constraints.maxWidth,
-            height: 210,
-            child: LineChart(LineChartData(
-              lineTouchData: const LineTouchData(enabled: false),
+            height: 230,
+            child: CandlestickChart(CandlestickChartData(
+              candlestickSpots: candles,
               minX: 0,
-              maxX: math.max(1, p.length - 1).toDouble(),
+              maxX: math.max(1, candles.length - 1).toDouble(),
               minY: lo - span * .05,
               maxY: hi + span * .05,
               gridData: const FlGridData(show: false),
               titlesData: const FlTitlesData(show: false),
               borderData: FlBorderData(show: false),
-              lineBarsData: [
-                LineChartBarData(
-                  spots: [for (int i = 0; i < p.length; i++)
-                    FlSpot(i.toDouble(), p[i])],
-                  isCurved: true,
-                  dotData: const FlDotData(show: false),
-                  barWidth: 2.5,
-                  color: const Color(0xfff2a900),
+              candlestickTouchData: CandlestickTouchData(
+                enabled: true,
+                touchTooltipData: CandlestickTouchTooltipData(
+                  fitInsideHorizontally: true,
+                  fitInsideVertically: true,
                 ),
-                ...markerBars,
-              ],
+              ),
             )),
           ),
         ),
       )),
       const SizedBox(height: 8),
-      const Text('Red dots = bearish divergence  •  Green dots = bullish divergence',
+      const Text('Tap a candle to inspect Open / High / Low / Close • Green = bullish • Red = bearish',
           style: TextStyle(color: Colors.white54, fontSize: 10)),
     ]));
   }
@@ -927,7 +913,7 @@ class _HomeState extends State<Home> {
                 ])),
               ],
               const SizedBox(height: 12),
-              chart(m!.prices),
+              chart(m!),
               const SizedBox(height: 12),
               divergencePanel(),
               const SizedBox(height: 12),
