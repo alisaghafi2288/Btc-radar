@@ -1107,7 +1107,7 @@ class _HomeState extends State<Home> {
           style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900, color: color)),
       ]),
       const SizedBox(height: 10),
-      LinearProgressIndicator(value: (score / 100).clamp(0, 1), minHeight: 10,
+      LinearProgressIndicator(value: (score / 100).clamp(0.0, 1.0).toDouble(), minHeight: 10,
         valueColor: AlwaysStoppedAnimation<Color>(color)),
       const SizedBox(height: 10),
       Text(setupLabel(score), style: TextStyle(fontWeight: FontWeight.w900, color: color)),
