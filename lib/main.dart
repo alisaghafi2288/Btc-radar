@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'elliott_wave.dart';
 
 void main() => runApp(const App());
 
@@ -914,6 +915,8 @@ class _HomeState extends State<Home> {
               ],
               const SizedBox(height: 12),
               chart(m!),
+              const SizedBox(height: 12),
+              ElliottWavePanel(opens: m!.opens, highs: m!.highs, lows: m!.lows, closes: m!.prices),
               const SizedBox(height: 12),
               divergencePanel(),
               const SizedBox(height: 12),
