@@ -218,7 +218,7 @@ double _factorTotal(List<SignalFactor> factors) =>
     factors.fold<double>(0, (sum, factor) => sum + factor.score)
         .clamp(0.0, 100.0).toDouble();
 
-SignalScores signalScores(List<double> prices, List<double> volumes) {
+SignalScores signalScores(List<double> prices, List<double> volumes, [List<double>? opens]) {
   if (prices.length < 200 || volumes.length < 30) {
     return const SignalScores(buyScore: 0, sellScore: 0,
       buyConfirmation: 0, sellConfirmation: 0,
@@ -273,8 +273,12 @@ SignalScores signalScores(List<double> prices, List<double> volumes) {
   var emaTrailingStop = 0.0;
   var emaTrailingExit = false;
   if (lastCrossUpIndex >= 0) {
-    final peakSinceCross = prices.sublist(lastCrossUpIndex).reduce(math.max);
-    emaTrailingStop = peakSinceCross * .96;
+    var peakSinceEntry = prices.sublist(lastCrossUpIndex).reduce(math.max);
+    final entryIndex = lastCrossUpIndex + 1;
+    if (opens != null && opens.length > entryIndex) {
+      peakSinceEntry = math.max(peakSinceEntry, opens[entryIndex]);
+    }
+    emaTrailingStop = peakSinceEntry * .96;
     emaTrailingExit = prices.last <= emaTrailingStop;
   }
 
@@ -1174,7 +1178,7 @@ class _HomeState extends State<Home> {
   @override
   Widget build(BuildContext context) {
     final signals = m == null ? null
-      : signalScores(m!.analysisPrices, m!.analysisVolumes);
+      : signalScores(m!.analysisPrices, m!.analysisVolumes, m!.analysisOpens);
     return Scaffold(
       appBar: AppBar(
           title: const Text('BTC Radar 6.0 by Ali Saghafi', style: TextStyle(fontWeight: FontWeight.w900)),
