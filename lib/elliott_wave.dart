@@ -34,13 +34,13 @@ class ElliottWavePanel extends StatelessWidget {
   if(bars.isEmpty)return const SizedBox.shrink(); final lo=bars.map((e)=>e.low).reduce(math.min),hi=bars.map((e)=>e.high).reduce(math.max);final span=math.max(1.0,hi-lo).toDouble();
   return Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
    const Text('ELLIOTT WAVE — BTC / USD • DAILY',style:TextStyle(fontSize:12,letterSpacing:1.1,fontWeight:FontWeight.bold)),
-   const SizedBox(height:6),Text(c.direction=='—'?'COUNT: NOT CONFIRMED':'PRIMARY CANDIDATE: \${c.direction}',style:TextStyle(fontWeight:FontWeight.w900,color:c.direction=='BULLISH'?Colors.greenAccent:c.direction=='BEARISH'?Colors.redAccent:Colors.white70)),
+   const SizedBox(height:6),Text(c.direction=='—'?'COUNT: NOT CONFIRMED':'PRIMARY CANDIDATE: ${c.direction}',style:TextStyle(fontWeight:FontWeight.w900,color:c.direction=='BULLISH'?Colors.greenAccent:c.direction=='BEARISH'?Colors.redAccent:Colors.white70)),
    const SizedBox(height:4),Text(c.status,style:const TextStyle(color:Colors.white70,fontSize:11)),const SizedBox(height:12),
    SizedBox(height:245,child:Stack(children:[
     Positioned.fill(child:CandlestickChart(CandlestickChartData(candlestickSpots:bars,minX:0,maxX:math.max(1,bars.length-1).toDouble(),minY:lo-span*.07,maxY:hi+span*.07,gridData:const FlGridData(show:false),titlesData:const FlTitlesData(show:false),borderData:FlBorderData(show:false),candlestickTouchData:CandlestickTouchData(enabled:true,touchTooltipData:CandlestickTouchTooltipData(fitInsideHorizontally:true,fitInsideVertically:true))))),
-    Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:_WaveLabelPainter(pivots:piv,labels:c.labels,startIndex:start,minPrice:lo-span*.07,maxPrice:hi+span*.07,maxIndex:math.max(1,bars.length-1).toDouble())))),
+    Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:_WaveLabelPainter(pivots:c.pivots,labels:c.labels,startIndex:start,minPrice:lo-span*.07,maxPrice:hi+span*.07,maxIndex:math.max(1,bars.length-1).toDouble())))),
    ])),
-   const SizedBox(height:8),if(c.invalidation.isFinite)Text('Impulse invalidation: \$\${c.invalidation.toStringAsFixed(0)}',style:const TextStyle(color:Colors.orangeAccent,fontWeight:FontWeight.bold)),
+   const SizedBox(height:8),if(c.invalidation.isFinite)Text('Impulse invalidation: \${c.invalidation.toStringAsFixed(0)}',style:const TextStyle(color:Colors.orangeAccent,fontWeight:FontWeight.bold)),
    const Text('Confirmed ZigZag pivots • 4% reversal • minimum 5 bars • last 180 daily candles',style:const TextStyle(color:Colors.white54,fontSize:10)),
    const SizedBox(height:4),const Text('Automated structural candidate, not a live analyst publication or guaranteed forecast. Elliott counts are subjective; verify before trading.',style:TextStyle(color:Colors.white38,fontSize:10)),
   ])));
