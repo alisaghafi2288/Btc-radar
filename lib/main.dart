@@ -848,7 +848,7 @@ class _HomeState extends State<Home> {
     final c = scoreColor(s);
     return Scaffold(
       appBar: AppBar(
-          title: const Text('BTC Radar 5.8 by Ali Saghafi', style: TextStyle(fontWeight: FontWeight.w900)),
+          title: const Text('BTC Radar 5.9 by Ali Saghafi', style: TextStyle(fontWeight: FontWeight.w900)),
           actions: [IconButton(onPressed: loading ? null : refresh, icon: const Icon(Icons.refresh))]),
       body: RefreshIndicator(
           onRefresh: refresh,

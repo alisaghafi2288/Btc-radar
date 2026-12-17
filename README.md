@@ -16,7 +16,10 @@ GitHub Actions -> Build BTC Radar APK -> Run workflow. Download the generated AP
 This is a decision-support tool, not a guaranteed prediction system or financial advice.
 
 
-## Version 5.8 — Daily Elliott full-cycle display\n- Elliott labels are displayed on the Daily (1D) chart only.\n- The engine scans the available daily history for a validated five-wave impulse and then tracks the following correction.\n- 4H and 1H data are supporting validation inputs only; they do not replace the final Daily count.\n- Correction labels remain provisional until enough daily pivots exist; structural scores are not probabilities.\n\n## Version 5.6 — Elliott Wave
-- Added a separate BTC/USD daily candlestick chart for an automated Elliott Wave structural candidate.
-- Uses confirmed ZigZag pivots (4% reversal, minimum 5 bars), basic impulse-rule checks, and an invalidation level when a candidate passes.
-- Existing radar indicators and divergence tools remain available. This is an automated candidate, not a discretionary analyst feed.
+## Version 5.9 — Current daily Elliott position
+- The Elliott panel is centered on the latest available DAILY candle, with a visible NOW endpoint even when no complete parent count passes the structural filters.
+- Reports the current parent-wave candidate and a smaller-degree daily subdivision candidate separately.
+- Smaller-degree swings use daily OHLC pivots only; labels remain provisional until the internal structure validates.
+- 4H/1H remain supporting context and do not replace the final Daily count.
+- An unconfirmed position is shown explicitly rather than forcing a numbered wave.
+

@@ -252,18 +252,72 @@ class ElliottWavePanel extends StatelessWidget {
     final h4=_closePivots(fourHourCloses),h1=_closePivots(oneHourCloses);
     final fullCycles=_scanFullCycles(p,h4,h1);
     final candidates=fullCycles.isNotEmpty?fullCycles:_scan(p,h4,h1);
+    // The active count is anchored to the latest DAILY candle, not merely
+    // the last confirmed ZigZag pivot. A live leg is provisional by definition.
+    final primaryForDisplay=candidates.isEmpty?null:candidates.first;
+    var displayPivots=<_Pivot>[...(primaryForDisplay?.pivots??[])];
+    var displayLabels=<String>[...(primaryForDisplay?.labels??[])];
+    String currentPosition='Unconfirmed — no complete rule-valid parent count.';
+    String subwavePosition='Lower-degree subdivision not confirmed.';
+    if(primaryForDisplay!=null && displayPivots.isNotEmpty){
+      final isFullCycle=primaryForDisplay.name=='Complete impulse 1–5 + correction';
+      final completedCorrectionLegs=math.max(0,displayLabels.length-6).toInt();
+      const correctionNames=['A','B','C','D','E'];
+      if(isFullCycle && completedCorrectionLegs<correctionNames.length){
+        currentPosition='Wave ${correctionNames[completedCorrectionLegs]} developing (provisional)';
+      }else if(isFullCycle){
+        currentPosition='A–B–C–D–E pivots detected; next higher-degree position unconfirmed';
+      }else{
+        currentPosition='Current daily leg is marked NOW; parent degree is not fully confirmed';
+      }
+
+      // Count smaller daily swings inside the active parent leg. This is a
+      // subdivision candidate, never presented as a confirmed 1–5 count.
+      final parentStart=displayPivots.last.i.clamp(0,closes.length-1).toInt();
+      final lowerStart=math.max(0,parentStart-120).toInt();
+      final lower=_zigzag(highs.sublist(lowerStart),lows.sublist(lowerStart),
+          reversal:.012,minBars:2);
+      final lowerPivots=lower.map((v)=>_Pivot(v.i+lowerStart,v.p,v.high))
+          .where((v)=>v.i>=parentStart).toList();
+      const roman=['i','ii','iii','iv','v'];
+      final subIndex=lowerPivots.length.clamp(0,4).toInt();
+      subwavePosition=lowerPivots.isEmpty
+          ?'Lower degree: insufficient confirmed daily swings; wave (i) is not yet countable'
+          : lowerPivots.length>=5
+              ?'Possible subwave (v) completed; next corrective leg may be (a) — provisional'
+              :'Possible subwave (${roman[subIndex]}) developing — provisional; internal structure needs validation';
+
+      // Always put the final daily close on the plotted path. Do not assign a
+      // numbered wave when the parent count itself is not structurally valid.
+      final last=displayPivots.last;
+      if(last.i==closes.length-1){
+        displayPivots[displayPivots.length-1]=_Pivot(last.i,closes.last,last.high);
+        if(displayLabels.isNotEmpty)displayLabels[displayLabels.length-1]='${displayLabels.last} NOW';
+      }else{
+        displayPivots.add(_Pivot(closes.length-1,closes.last,closes.last>=last.p));
+        displayLabels.add('NOW');
+      }
+    }else{
+      // Even when no Elliott structure passes, the latest candle remains visible.
+      displayPivots=[_Pivot(closes.length-1,closes.last,closes.last>=closes[closes.length-2])];
+      displayLabels=['NOW — unconfirmed'];
+    }
     final bars=<CandlestickSpot>[for(int i=start;i<closes.length;i++)CandlestickSpot(x:(i-start).toDouble(),open:opens[i],high:highs[i],low:lows[i],close:closes[i])];
     final lo=bars.map((v)=>v.low).reduce(math.min),hi=bars.map((v)=>v.high).reduce(math.max),span=math.max(1.0,hi-lo).toDouble();
     final primary=candidates.isEmpty?null:candidates.first;
     return Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      const Text('ELLIOTT WAVE — DAILY COMPLETE CYCLE',style:TextStyle(fontSize:12,letterSpacing:1.0,fontWeight:FontWeight.bold)),
+      const Text('ELLIOTT WAVE — CURRENT DAILY POSITION',style:TextStyle(fontSize:12,letterSpacing:1.0,fontWeight:FontWeight.bold)),
       const SizedBox(height:6),
       Text(primary==null?'NO RULE-VALID COUNT FOUND':'PRIMARY: ${primary.name} • ${primary.dir}',style:const TextStyle(fontWeight:FontWeight.w900,color:Color(0xffffd166))),
       Text('DAILY history: ${closes.length} candles • Daily pivots: ${p.length} • 4H/1H: validation context only',style:const TextStyle(color:Colors.white60,fontSize:10)),
+      const SizedBox(height:5),
+      Text('CURRENT DAILY POSITION: $currentPosition',style:const TextStyle(color:Color(0xff42d9f5),fontSize:12,fontWeight:FontWeight.w900)),
+      Text('SUBWAVE: $subwavePosition',style:const TextStyle(color:Color(0xffffd166),fontSize:11,fontWeight:FontWeight.w700)),
+      const Text('NOW is always the latest available DAILY candle. Numbered subwaves are provisional until their internal structure validates.',style:TextStyle(color:Colors.white54,fontSize:10)),
       const SizedBox(height:10),
       SizedBox(height:240,child:Stack(children:[
         Positioned.fill(child:CandlestickChart(CandlestickChartData(candlestickSpots:bars,minX:0,maxX:math.max(1,bars.length-1).toDouble(),minY:lo-span*.07,maxY:hi+span*.07,gridData:const FlGridData(show:false),titlesData:const FlTitlesData(show:false),borderData:FlBorderData(show:false),candlestickTouchData:CandlestickTouchData(enabled:true,touchTooltipData:CandlestickTouchTooltipData(fitInsideHorizontally:true,fitInsideVertically:true))))),
-        Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:_ElliottPainter(pivots:primary?.pivots??[],labels:primary?.labels??[],start:start,min:lo-span*.07,max:hi+span*.07,maxX:math.max(1,bars.length-1).toDouble())))),
+        Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:_ElliottPainter(pivots:displayPivots,labels:displayLabels,start:start,min:lo-span*.07,max:hi+span*.07,maxX:math.max(1,bars.length-1).toDouble())))),
       ])),
       if(candidates.isEmpty)const Text('No complete candidate passed the current structural filters. No wave labels are forced.',style:TextStyle(color:Colors.orangeAccent,fontSize:11)),
       for(int i=0;i<candidates.length;i++)Padding(padding:const EdgeInsets.only(top:9),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
