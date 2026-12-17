@@ -29,7 +29,9 @@ class Market {
   final List<double> prices;
   final List<double> volumes;
   final List<double> highs, lows;
-  Market(this.price, this.change, this.opens, this.prices, this.volumes, this.highs, this.lows);
+  final DateTime lastCandleCloseUtc;
+  Market(this.price, this.change, this.opens, this.prices, this.volumes,
+      this.highs, this.lows, this.lastCandleCloseUtc);
 }
 
 // ---------- Technical indicators ----------
@@ -88,7 +90,7 @@ class StochRsiData {
 
 StochRsiData stochasticRsi(List<double> prices) {
   const period = 14;
-  if (prices.length < 35) return StochRsiData([], []);
+  if (prices.length < 32) return StochRsiData([], []);
   final rsis = rsiSeries(prices, period);
   final raw = <double>[];
   // A 14-value Wilder RSI window first becomes available at candle 27.
@@ -334,6 +336,8 @@ class Api {
       volumes,
       highs,
       lows,
+      DateTime.fromMillisecondsSinceEpoch(
+          (candles.last[6] as num).toInt(), isUtc: true),
     );
   }
 }
@@ -600,6 +604,9 @@ class _HomeState extends State<Home> {
     return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Text('BTC PRICE — LAST 60 DAYS • DAILY CANDLES',
           style: TextStyle(letterSpacing: 1.2, fontSize: 12)),
+      const SizedBox(height: 4),
+      Text('Latest completed candle close: ${market.lastCandleCloseUtc.toIso8601String().substring(0, 10)} UTC',
+          style: const TextStyle(color: Colors.white54, fontSize: 10)),
       const SizedBox(height: 8),
       Row(mainAxisAlignment: MainAxisAlignment.end, children: [
         IconButton(
