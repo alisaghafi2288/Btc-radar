@@ -460,6 +460,15 @@ def main():
     gross_losses = abs(sum(t["net_pnl_on_initial_1x"] for t in losses))
     profit_factor = gross_wins / gross_losses if gross_losses else (None if not gross_wins else "infinite")
 
+    if args.ema_mode in ('ema_cross', 'trail3', 'trail4', 'trail5'):
+        entry_rule = "Fresh EMA10 cross above EMA21; execute at next daily open."
+        exit_rule = ("Fresh EMA21 cross above EMA10 OR close-based trailing exit; execute at next daily open."
+                     if trailing_pct > 0 else
+                     "Fresh EMA21 cross above EMA10; execute at next daily open.")
+    else:
+        entry_rule = "BUY score >= 70 AND BUY confirmation >= 70; next daily open."
+        exit_rule = "SELL score >= 70 AND SELL confirmation >= 70; next daily open."
+
     report = {
         "strategy": f"BTC Radar 6.0 confirmed daily spot strategy (EMA mode: {args.ema_mode})",
         "ema_mode": args.ema_mode,
@@ -470,8 +479,8 @@ def main():
         "last_mark_date": final_bar["date"],
         "data_as_of_utc": now.isoformat(),
         "signal_rules": {
-            "entry": "BUY score >= 70 AND BUY confirmation >= 70",
-            "exit": "SELL score >= 70 AND SELL confirmation >= 70",
+            "entry": entry_rule,
+            "exit": exit_rule,
             "ema_mode": args.ema_mode,
             "ema_rule": "EMA10 above EMA21 is bullish; EMA21 above EMA10 is bearish. Fresh crossovers are separately recorded.",
             "trailing_exit_pct": pct(trailing_pct),
@@ -541,8 +550,8 @@ def main():
         f"- Period: {report['requested_period_start']} to {report['last_mark_date']} (UTC)",
         f"- Data as of: {now.isoformat()}",
         "- Market: Binance Spot BTCUSDT, daily candles",
-        "- Entry: BUY >= 70 and confirmation >= 70; next candle open",
-        "- Exit: SELL >= 70 and confirmation >= 70; next candle open",
+        f"- Entry: {entry_rule}",
+        f"- Exit: {exit_rule}",
         f"- EMA 10/21 mode: {args.ema_mode} (10 above 21 = bullish; 21 above 10 = bearish)",
         f"- Close-based trailing exit: {pct(trailing_pct):.2f}% below highest close since entry (if enabled)",
         f"- Fees: {pct(fee):.2f}% per side; slippage not included",
