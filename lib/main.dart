@@ -773,7 +773,7 @@ class _HomeState extends State<Home> {
     final d = hasData ? data.d.last : 0.0;
     return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        const Text('STOCH RSI (14, 14, 3, 3) — 60 DAYS',
+        const Text('STOCH RSI (14, 14, 3, 3) — LAST 60 BARS',
             style: TextStyle(letterSpacing: 1.1, fontSize: 12, fontWeight: FontWeight.bold)),
         DropdownButton<String>(
           value: selectedInterval,
