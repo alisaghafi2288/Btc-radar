@@ -1,4 +1,4 @@
-# BTC Radar 6.0 by Ali Saghafi
+# BTC Radar 6.1 by Ali Saghafi
 
 Standalone Flutter Bitcoin radar app using public Binance market data (no API key required).
 
