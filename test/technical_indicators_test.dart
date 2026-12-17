@@ -49,8 +49,8 @@ void main() {
       final prices = List<double>.generate(400, (i) => 20000 + i * 100.0);
       final result = signalScores(prices, List<double>.filled(400, 1000));
       expect(result.sellScore, greaterThan(result.buyScore));
-      expect(result.sellFactors, hasLength(7));
-      expect(result.buyFactors, hasLength(7));
+      expect(result.sellFactors, hasLength(6));
+      expect(result.buyFactors, hasLength(6));
     });
     test('deep decline can build buy setup without making scores complements', () {
       final prices = List<double>.generate(400, (i) =>
@@ -65,11 +65,11 @@ void main() {
       final buy = signalScores(rising, List<double>.filled(400, 1000));
       final sell = signalScores(falling, List<double>.filled(400, 1000));
       expect(buy.ema10, greaterThan(buy.ema21));
-      expect(buy.buyFactors.last.label, contains('EMA 10/21'));
-      expect(buy.buyFactors.last.score, greaterThan(0));
+      expect(buy.emaBuyScore, greaterThan(0));
+      expect(buy.emaSellScore, 0);
       expect(sell.ema21, greaterThan(sell.ema10));
-      expect(sell.sellFactors.last.label, contains('EMA 10/21'));
-      expect(sell.sellFactors.last.score, greaterThan(0));
+      expect(sell.emaSellScore, greaterThan(0));
+      expect(sell.emaBuyScore, 0);
     });
     test('scores and confirmations stay bounded', () {
       final prices = List<double>.generate(500,
