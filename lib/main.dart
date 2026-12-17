@@ -1,4 +1,5 @@
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
@@ -33,8 +34,14 @@ class Market {
   final List<double> volumes;
   final List<double> highs, lows;
   final DateTime lastCandleCloseUtc;
+  // The in-progress Binance daily candle is chart-only. Never feed it into
+  // historical indicator, divergence, or radar-score calculations.
+  final double? liveOpen, liveHigh, liveLow, liveClose;
+  final DateTime? liveCandleOpenUtc;
   Market(this.price, this.change, this.opens, this.prices, this.volumes,
-      this.highs, this.lows, this.lastCandleCloseUtc);
+      this.highs, this.lows, this.lastCandleCloseUtc,
+      {this.liveOpen, this.liveHigh, this.liveLow, this.liveClose,
+       this.liveCandleOpenUtc});
 }
 
 // ---------- Technical indicators ----------
@@ -316,6 +323,11 @@ class Api {
     final candles = rawCandles
         .where((c) => (c[6] as num).toInt() < nowMs)
         .toList();
+    // Keep the currently-forming daily candle separately for display only.
+    // Binance kline fields: open time, open, high, low, close, volume, close time.
+    final liveIndex = rawCandles.lastIndexWhere((c) =>
+        (c[0] as num).toInt() <= nowMs && (c[6] as num).toInt() >= nowMs);
+    final liveCandle = liveIndex >= 0 ? rawCandles[liveIndex] : null;
     if (candles.isEmpty) {
       throw Exception('Binance returned no completed daily candles.');
     }
@@ -341,6 +353,12 @@ class Api {
       lows,
       DateTime.fromMillisecondsSinceEpoch(
           (candles.last[6] as num).toInt(), isUtc: true),
+      liveOpen: liveCandle == null ? null : parseNumber(liveCandle[1]),
+      liveHigh: liveCandle == null ? null : parseNumber(liveCandle[2]),
+      liveLow: liveCandle == null ? null : parseNumber(liveCandle[3]),
+      liveClose: liveCandle == null ? null : parseNumber(liveCandle[4]),
+      liveCandleOpenUtc: liveCandle == null ? null :
+          DateTime.fromMillisecondsSinceEpoch((liveCandle[0] as num).toInt(), isUtc: true),
     );
   }
 }
@@ -503,6 +521,8 @@ class _HomeState extends State<Home> {
   String? elliottError;
   String selectedInterval = '1d';
   bool stochLoading = false;
+  Timer? _liveRefreshTimer;
+  bool _liveRefreshing = false;
   final TransformationController _priceChartTransform = TransformationController();
   final TransformationController _elliottChartTransform = TransformationController();
 
@@ -518,6 +538,7 @@ class _HomeState extends State<Home> {
 
   @override
   void dispose() {
+    _liveRefreshTimer?.cancel();
     _priceChartTransform.dispose();
     _elliottChartTransform.dispose();
     super.dispose();
@@ -527,6 +548,24 @@ class _HomeState extends State<Home> {
   void initState() {
     super.initState();
     refresh();
+    // Refresh ticker + forming OHLC candle without blanking the screen.
+    // Completed history and indicator calculations remain unchanged.
+    _liveRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      _refreshLiveMarket();
+    });
+  }
+
+  Future<void> _refreshLiveMarket() async {
+    if (_liveRefreshing || !mounted) return;
+    _liveRefreshing = true;
+    try {
+      final latest = await api.load();
+      if (mounted) setState(() => m = latest);
+    } catch (_) {
+      // Keep the last valid chart and live candle visible during brief outages.
+    } finally {
+      _liveRefreshing = false;
+    }
   }
 
   Future<void> refresh() async {
@@ -588,8 +627,11 @@ class _HomeState extends State<Home> {
 
   Widget chart(Market market, {bool isElliott = false}) {
     final transform = isElliott ? _elliottChartTransform : _priceChartTransform;
-    // Display the latest 60 DAILY OHLC candles; pinch to zoom and drag to inspect.
-    final n = math.min(60, market.prices.length).toInt();
+    // Show up to 59 completed daily candles plus the current forming candle,
+    // keeping the visible chart at 60 candles without dropping any history.
+    final hasLiveCandle = market.liveOpen != null && market.liveHigh != null &&
+        market.liveLow != null && market.liveClose != null;
+    final n = math.min(hasLiveCandle ? 59 : 60, market.prices.length).toInt();
     final offset = market.prices.length - n;
     final candles = <CandlestickSpot>[
       for (int i = offset; i < market.prices.length; i++)
@@ -601,15 +643,27 @@ class _HomeState extends State<Home> {
           close: market.prices[i],
         ),
     ];
+    if (hasLiveCandle) {
+      candles.add(CandlestickSpot(
+        x: candles.length.toDouble(),
+        open: market.liveOpen!,
+        high: market.liveHigh!,
+        low: market.liveLow!,
+        close: market.liveClose!,
+      ));
+    }
     final lo = candles.map((c) => c.low).reduce(math.min);
     final hi = candles.map((c) => c.high).reduce(math.max);
     final span = math.max(1.0, hi - lo).toDouble();
     return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('BTC PRICE — LAST 60 DAYS • DAILY CANDLES',
+      const Text('BTC PRICE — LAST 60 DAYS • DAILY + LIVE CANDLE',
           style: TextStyle(letterSpacing: 1.2, fontSize: 12)),
       const SizedBox(height: 4),
-      Text('Latest completed candle close: ${market.lastCandleCloseUtc.toIso8601String().substring(0, 10)} UTC',
+      Text('Latest completed candle: ${market.lastCandleCloseUtc.toIso8601String().substring(0, 10)} UTC',
           style: const TextStyle(color: Colors.white54, fontSize: 10)),
+      if (hasLiveCandle && market.liveCandleOpenUtc != null)
+        Text('LIVE daily candle: ${market.liveCandleOpenUtc!.toIso8601String().substring(0, 10)} UTC • updates every 30 seconds',
+            style: const TextStyle(color: Color(0xfff2a900), fontSize: 10, fontWeight: FontWeight.w600)),
       const SizedBox(height: 8),
       Row(mainAxisAlignment: MainAxisAlignment.end, children: [
         IconButton(
