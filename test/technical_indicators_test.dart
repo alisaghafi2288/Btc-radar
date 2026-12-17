@@ -71,6 +71,16 @@ void main() {
       expect(sell.emaSellScore, greaterThan(0));
       expect(sell.emaBuyScore, 0);
     });
+    test('EMA trailing exit activates after a 4% fall from the post-cross peak', () {
+      final prices = <double>[
+        ...List<double>.generate(300, (i) => 60000 - i * 100.0),
+        ...List<double>.generate(60, (i) => 30000 + i * 150.0),
+        ...List<double>.generate(5, (i) => 39000 - i * 500.0),
+      ];
+      final result = signalScores(prices, List<double>.filled(prices.length, 1000));
+      expect(result.emaTrailingStop, greaterThan(0));
+      expect(result.emaTrailingExit, isTrue);
+    });
     test('scores and confirmations stay bounded', () {
       final prices = List<double>.generate(500,
         (i) => 50000 + 9000 * math.sin(i / 11) + i * 4.0);
