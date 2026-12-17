@@ -19,8 +19,16 @@ jobs:
       - name: Show Python version
         run: python3 --version
 
-      - name: Run 18-month BTC Radar backtest
-        run: python3 tools/backtest_18m.py --output-dir backtest-output
+      - name: Validate backtest scripts
+        run: python3 -m py_compile tools/backtest_18m.py tools/summarize_ema_backtests.py
+
+      - name: Compare baseline and EMA 10/21 strategies
+        run: |
+          python3 tools/backtest_18m.py --ema-mode none --output-dir backtest-output/none
+          python3 tools/backtest_18m.py --ema-mode trend --output-dir backtest-output/trend
+          python3 tools/backtest_18m.py --ema-mode cross --output-dir backtest-output/cross
+          python3 tools/backtest_18m.py --ema-mode hybrid --output-dir backtest-output/hybrid
+          python3 tools/summarize_ema_backtests.py
 
       - name: Upload backtest report and raw results
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
