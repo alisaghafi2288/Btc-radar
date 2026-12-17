@@ -273,7 +273,7 @@ SignalScores signalScores(List<double> prices, List<double> volumes, [List<doubl
   var emaTrailingStop = 0.0;
   var emaTrailingExit = false;
   final entryIndex = lastCrossUpIndex + 1;
-  if (lastCrossUpIndex >= 0 && entryIndex < prices.length) {
+  if (lastCrossUpIndex >= 0 && entryIndex < prices.length && emaBull) {
     var peakSinceEntry = prices.sublist(entryIndex).reduce(math.max);
     if (opens != null && opens.length > entryIndex) {
       peakSinceEntry = math.max(peakSinceEntry, opens[entryIndex]);
