@@ -279,15 +279,15 @@ class ElliottWavePanel extends StatelessWidget {
 
       // Count smaller daily swings inside the active parent leg. This is a
       // subdivision candidate, never presented as a confirmed 1–5 count.
-      final parentStart=displayPivots.last.i.clamp(0,closes.length-1);
-      final lowerStart=math.max(0,parentStart-120);
+      final parentStart=displayPivots.last.i.clamp(0,closes.length-1).toInt();
+      final lowerStart=math.max(0,parentStart-120).toInt();
       final lower=_zigzag(highs.sublist(lowerStart),lows.sublist(lowerStart),
           reversal:.012,minBars:2);
       final lowerPivots=lower.map((v)=>_Pivot(v.i+lowerStart,v.p,v.high))
           .where((v)=>v.i>=parentStart).toList();
       final completedLower=math.max(0,lowerPivots.length-1);
       const roman=['i','ii','iii','iv','v'];
-      final subIndex=completedLower.clamp(0,4);
+      final subIndex=completedLower.clamp(0,4).toInt();
       subwavePosition=lowerPivots.length<2
           ?'Lower degree: insufficient confirmed daily swings'
           : 'Possible subwave (${roman[subIndex]}) developing — provisional; internal structure needs validation';
