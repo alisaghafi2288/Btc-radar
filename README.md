@@ -18,6 +18,13 @@ Standalone Flutter Bitcoin radar app using public Binance market data (no API ke
 - Daily divergence checks include the current candle as a provisional pivot candidate; signals may change before candle close.
 - Daily Elliott reading is shown as an external source count, not as an independently generated count.
 
+## EMA 10/21 trend strategy
+- EMA 10 above EMA 21 produces a separate bullish trend score; EMA 21 above EMA 10 produces a separate bearish trend score.
+- Fresh bullish / bearish EMA crossovers are displayed as independent trend signals.
+- A close-based 4% trailing exit is calculated from the highest close since the latest bullish crossover. The current forming candle can trigger it provisionally before close.
+- EMA trend scores remain separate from the mean-reversion BUY / SELL setup scores, so the two strategies do not suppress each other.
+- The 4% trailing exit is a tested heuristic, not a guarantee; it should be checked across more market regimes before being relied on.
+
 ## Signal interpretation
 - BUY score measures potential bottom / rebound setup strength.
 - SELL score measures potential top / downside-risk setup strength.
