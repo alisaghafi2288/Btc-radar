@@ -252,6 +252,32 @@ class ElliottWavePanel extends StatelessWidget {
     final h4=_closePivots(fourHourCloses),h1=_closePivots(oneHourCloses);
     final fullCycles=_scanFullCycles(p,h4,h1);
     final candidates=fullCycles.isNotEmpty?fullCycles:_scan(p,h4,h1);
+    // Always carry the latest DAILY close into the displayed count. The last
+    // confirmed ZigZag pivot can lag the live candle, so show the active leg
+    // explicitly as provisional instead of leaving the count in the past.
+    final primaryForDisplay=candidates.isEmpty?null:candidates.first;
+    var displayPivots=<_Pivot>[...(primaryForDisplay?.pivots??[])];
+    var displayLabels=<String>[...(primaryForDisplay?.labels??[])];
+    String currentPosition='No rule-valid count; current wave is unconfirmed.';
+    if(primaryForDisplay!=null && displayPivots.isNotEmpty){
+      final correctionLegs=math.max(0,displayLabels.length-6);
+      const nextCorrectionLabels=['A','B','C','D','E'];
+      final active=correctionLegs<nextCorrectionLabels.length
+          ?nextCorrectionLabels[correctionLegs]:'next-degree leg';
+      currentPosition=correctionLegs<nextCorrectionLabels.length
+          ?'Wave $active developing — latest daily candle'
+          :'Correction legs A–E detected; reassess the next higher-degree structure';
+      final last=displayPivots.last;
+      if(last.i==closes.length-1){
+        displayPivots[displayPivots.length-1]=_Pivot(last.i,closes.last,last.high);
+        if(displayLabels.isNotEmpty)displayLabels[displayLabels.length-1]=displayLabels.last+' NOW';
+        currentPosition='Latest daily candle is at the most recent wave pivot';
+      }else{
+        final currentIsHigh=closes.last>last.p;
+        displayPivots.add(_Pivot(closes.length-1,closes.last,currentIsHigh));
+        displayLabels.add('$active NOW');
+      }
+    }
     final bars=<CandlestickSpot>[for(int i=start;i<closes.length;i++)CandlestickSpot(x:(i-start).toDouble(),open:opens[i],high:highs[i],low:lows[i],close:closes[i])];
     final lo=bars.map((v)=>v.low).reduce(math.min),hi=bars.map((v)=>v.high).reduce(math.max),span=math.max(1.0,hi-lo).toDouble();
     final primary=candidates.isEmpty?null:candidates.first;
@@ -260,10 +286,13 @@ class ElliottWavePanel extends StatelessWidget {
       const SizedBox(height:6),
       Text(primary==null?'NO RULE-VALID COUNT FOUND':'PRIMARY: ${primary.name} • ${primary.dir}',style:const TextStyle(fontWeight:FontWeight.w900,color:Color(0xffffd166))),
       Text('DAILY history: ${closes.length} candles • Daily pivots: ${p.length} • 4H/1H: validation context only',style:const TextStyle(color:Colors.white60,fontSize:10)),
+      const SizedBox(height:5),
+      Text('CURRENT POSITION: $currentPosition',style:const TextStyle(color:Color(0xff42d9f5),fontSize:12,fontWeight:FontWeight.w900)),
+      const Text('NOW marker is the latest DAILY close; its active wave remains provisional until the next pivot confirms.',style:TextStyle(color:Colors.white54,fontSize:10)),
       const SizedBox(height:10),
       SizedBox(height:240,child:Stack(children:[
         Positioned.fill(child:CandlestickChart(CandlestickChartData(candlestickSpots:bars,minX:0,maxX:math.max(1,bars.length-1).toDouble(),minY:lo-span*.07,maxY:hi+span*.07,gridData:const FlGridData(show:false),titlesData:const FlTitlesData(show:false),borderData:FlBorderData(show:false),candlestickTouchData:CandlestickTouchData(enabled:true,touchTooltipData:CandlestickTouchTooltipData(fitInsideHorizontally:true,fitInsideVertically:true))))),
-        Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:_ElliottPainter(pivots:primary?.pivots??[],labels:primary?.labels??[],start:start,min:lo-span*.07,max:hi+span*.07,maxX:math.max(1,bars.length-1).toDouble())))),
+        Positioned.fill(child:IgnorePointer(child:CustomPaint(painter:_ElliottPainter(pivots:displayPivots,labels:displayLabels,start:start,min:lo-span*.07,max:hi+span*.07,maxX:math.max(1,bars.length-1).toDouble())))),
       ])),
       if(candidates.isEmpty)const Text('No complete candidate passed the current structural filters. No wave labels are forced.',style:TextStyle(color:Colors.orangeAccent,fontSize:11)),
       for(int i=0;i<candidates.length;i++)Padding(padding:const EdgeInsets.only(top:9),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
