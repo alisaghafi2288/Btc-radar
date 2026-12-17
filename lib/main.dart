@@ -29,8 +29,7 @@ class Market {
   final List<double> prices;
   final List<double> volumes;
   final List<double> highs, lows;
-  final List<double> fourHourCloses, oneHourCloses;
-  Market(this.price, this.change, this.opens, this.prices, this.volumes, this.highs, this.lows, this.fourHourCloses, this.oneHourCloses);
+  Market(this.price, this.change, this.opens, this.prices, this.volumes, this.highs, this.lows);
 }
 
 // ---------- Technical indicators ----------
@@ -240,7 +239,6 @@ class Api {
   }
 
   Future<Market> load() async {
-    final lowerFrames = await Future.wait([loadCloses('4h'), loadCloses('1h')]);
     final results = await Future.wait([
       _get('/ticker/24hr', {'symbol': 'BTCUSDT'}),
       _get('/klines', {
@@ -281,8 +279,6 @@ class Api {
       volumes,
       highs,
       lows,
-      lowerFrames[0],
-      lowerFrames[1],
     );
   }
 }
