@@ -1205,7 +1205,7 @@ class _HomeState extends State<Home> {
                         fontWeight: FontWeight.bold))
               ])),
               const SizedBox(height: 12),
-              if (signals != null && signals.buyFactors.isNotEmpty) ...[
+              if (signals?.buyFactors.isNotEmpty ?? false) ...[
                 signalCard('BUY SETUP', signals.buyScore, signals.buyConfirmation, true),
                 const SizedBox(height: 12),
                 signalCard('SELL / TOP-RISK SETUP', signals.sellScore, signals.sellConfirmation, false),
