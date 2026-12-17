@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproducible 18-month BTC Radar 6.0 daily spot backtest.
+"""Reproducible 18-month BTC Radar 6.1 daily spot backtest.
 
 Mirrors lib/main.dart's signalScores() and indicator helpers. Uses only completed
 daily candles to form signals, then executes at the following candle's open.
@@ -482,7 +482,7 @@ def main():
         exit_rule = "SELL score >= 70 AND SELL confirmation >= 70; next daily open."
 
     report = {
-        "strategy": f"BTC Radar 6.0 confirmed daily spot strategy (EMA mode: {args.ema_mode})",
+        "strategy": f"BTC Radar 6.1 confirmed daily spot strategy (EMA mode: {args.ema_mode})",
         "ema_mode": args.ema_mode,
         "symbol": "BTCUSDT",
         "signal_timeframe": "1d",
@@ -559,7 +559,7 @@ def main():
         writer.writerows(signal_rows)
 
     md = [
-        "# BTC Radar 6.0 — 18-month backtest",
+        "# BTC Radar 6.1 — 18-month backtest",
         "",
         f"- Period: {report['requested_period_start']} to {report['last_mark_date']} (UTC)",
         f"- Data as of: {now.isoformat()}",
@@ -572,7 +572,7 @@ def main():
         "- No shorting; full-equity position sizing; optional close-based trailing exit as specified above",
         "- Incomplete daily candle is excluded from signal calculation",
         "",
-        "| Metric | BTC Radar 6.0 | Buy & Hold |",
+        "| Metric | BTC Radar 6.1 | Buy & Hold |",
         "|---|---:|---:|",
         f"| Net return | {report['strategy']['net_return_pct']:.2f}% | {report['buy_and_hold']['net_return_pct']:.2f}% |",
         f"| CAGR | {report['strategy']['cagr_pct']:.2f}% | {report['buy_and_hold']['cagr_pct']:.2f}% |",
