@@ -162,7 +162,6 @@ List<StrategyStats> compareStrategies(List<DailyBar> bars,
     var invested=false, entry=0.0, highClose=0.0, stop=0.0;
     var trades=0, wins=0, exposure=0;
     var grossWin=0.0, grossLoss=0.0;
-    var entryIndex=0;
     for (var i=1; i<bars.length; i++) {
       final signal=i-1;
       final atr=_atr(bars, signal, 14);
@@ -178,15 +177,16 @@ List<StrategyStats> compareStrategies(List<DailyBar> bars,
         final stopHit=riskModel && bars[i].low<=stop;
         final exit=stopHit || _exit(model,c,signal,stop);
         if (exit) {
-          final fill=stopHit && bars[i].open>=stop ? stop :
-              (stopHit ? bars[i].open : bars[i].open);
+          final fill=stopHit
+              ? (bars[i].open < stop ? bars[i].open : stop)
+              : bars[i].open;
           final net=(fill*(1-cost))/(entry*(1+cost));
           equity*=net; trades++;
           if(net>1){wins++;grossWin+=net-1;}else{grossLoss+=1-net;}
           invested=false;
         }
       } else if (_entry(model,c,bars,k,signal)) {
-        entry=bars[i].open; entryIndex=i;
+        entry=bars[i].open;
         highClose=c[signal];
         stop=atr.isFinite ? entry-2*atr : 0;
         invested=true;
