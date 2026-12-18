@@ -821,6 +821,69 @@ List<DivergenceSignal> dailyDivergences(Market market) {
   return signals;
 }
 
+ 
+// ---------- Unified strategy decision layer ----------
+// Strategy families are weighted once to reduce double-counting correlated
+// oscillators. Scores are heuristic confluence indices, never probabilities.
+class UnifiedSignal {
+  final double buyScore, sellScore;
+  final String action, explanation;
+  const UnifiedSignal(this.buyScore, this.sellScore, this.action, this.explanation);
+}
+
+UnifiedSignal unifiedSignal(
+  SignalScores s,
+  List<DivergenceSignal> divergences,
+  List<double?> cciValues,
+) {
+  final cciNow = cciValues.isNotEmpty ? cciValues.last : null;
+  final cciPrev = cciValues.length > 1 ? cciValues[cciValues.length - 2] : null;
+  final cciBuy = cciNow != null && cciPrev != null && cciNow <= -100 && cciNow > cciPrev;
+  final cciSell = cciNow != null && cciPrev != null && cciNow >= 100 && cciNow < cciPrev;
+  final bullishDivergences = divergences.where((d) => !d.bearish).toList();
+  final bearishDivergences = divergences.where((d) => d.bearish).toList();
+  double divergenceStrength(List<DivergenceSignal> items) {
+    if (items.isEmpty) return 0;
+    final regular = items.where((d) => d.code.startsWith('RD')).length;
+    final hidden = items.length - regular;
+    return (regular * 55.0 + hidden * 30.0).clamp(0.0, 100.0).toDouble();
+  }
+  final buy = (s.buyScore * .25 + s.buyConfirmation * .15 +
+    s.emaBuyScore * .15 + (s.stochBuyScore / 30 * 100) * .10 +
+    (s.ichimokuBuyScore / 25 * 100) * .10 +
+    (s.bollingerBuyScore / 25 * 100) * .08 +
+    (cciBuy ? 100.0 : 0.0) * .07 +
+    divergenceStrength(bullishDivergences) * .10).clamp(0.0, 100.0).toDouble();
+  final sell = (s.sellScore * .25 + s.sellConfirmation * .15 +
+    s.emaSellScore * .15 + (s.stochExitScore / 30 * 100) * .10 +
+    (s.ichimokuSellScore / 25 * 100) * .10 +
+    (s.bollingerSellScore / 25 * 100) * .08 +
+    (cciSell ? 100.0 : 0.0) * .07 +
+    divergenceStrength(bearishDivergences) * .10).clamp(0.0, 100.0).toDouble();
+  final gap = (buy - sell).abs();
+  final action = math.max(buy, sell) < 40 ? 'NO SIGNAL'
+      : math.max(buy, sell) < 60 ? 'WATCH'
+      : gap < 12 ? 'CONFLICT — WAIT'
+      : buy > sell ? 'BUY BIAS' : 'SELL / RISK BIAS';
+  final reasons = <String>[
+    if (cciBuy) 'CCI bullish recovery',
+    if (cciSell) 'CCI bearish rollover',
+    if (bullishDivergences.isNotEmpty) 'bullish divergence (${bullishDivergences.length})',
+    if (bearishDivergences.isNotEmpty) 'bearish divergence (${bearishDivergences.length})',
+    if (s.emaCrossUp) 'fresh EMA bullish cross',
+    if (s.emaCrossDown) 'fresh EMA bearish cross',
+    if (s.emaTrailingExit) 'EMA trailing exit',
+    if (s.stochBuyCross) 'Stoch RSI oversold cross',
+    if (s.stochExitCross) 'Stoch RSI overbought cross',
+    if (s.ichimokuCrossUp) 'Ichimoku bullish cross',
+    if (s.ichimokuCrossDown) 'Ichimoku bearish cross',
+    if (s.bollingerReentryBuy) 'Bollinger lower-band re-entry',
+    if (s.bollingerReentrySell) 'Bollinger upper-band re-entry',
+  ];
+  return UnifiedSignal(buy, sell, action,
+      reasons.isEmpty ? 'No fresh secondary trigger; setup and trend scores remain active.' : reasons.join(' • '));
+}
+
 
 class ElliottDailyReading {
   final String wave, direction, checked;
@@ -1368,6 +1431,9 @@ class _HomeState extends State<Home> {
   Widget build(BuildContext context) {
     final signals = m == null ? null
       : signalScores(m!.analysisPrices, m!.analysisVolumes, m!.analysisOpens, m!.analysisHighs, m!.analysisLows);
+    final divergences = m == null ? <DivergenceSignal>[] : dailyDivergences(m!);
+    final unified = signals == null || m == null ? null
+        : unifiedSignal(signals, divergences, cciAligned(m!));
     return Scaffold(
       appBar: AppBar(
           title: const Text('BTC Radar 6.1 by Ali Saghafi', style: TextStyle(fontWeight: FontWeight.w900)),
@@ -1394,6 +1460,26 @@ class _HomeState extends State<Home> {
                         fontWeight: FontWeight.bold))
               ])),
               const SizedBox(height: 12),
+              if (unified != null) ...[
+                card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('UNIFIED STRATEGY SIGNAL', style: TextStyle(letterSpacing: 1.5, fontSize: 12)),
+                  const SizedBox(height: 8),
+                  Text(unified.action, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900,
+                    color: unified.action.startsWith('BUY') ? Colors.greenAccent :
+                      unified.action.startsWith('SELL') ? Colors.redAccent : Colors.orangeAccent)),
+                  const SizedBox(height: 10),
+                  Text('BUY confluence: ${unified.buyScore.toStringAsFixed(0)}/100',
+                    style: const TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold)),
+                  Text('SELL / risk confluence: ${unified.sellScore.toStringAsFixed(0)}/100',
+                    style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  Text(unified.explanation, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                  const SizedBox(height: 6),
+                  const Text('Weighted confluence index, not a probability. Live-candle values are provisional until daily close.',
+                    style: TextStyle(color: Colors.white38, fontSize: 10)),
+                ])),
+                const SizedBox(height: 12),
+              ],
               if (signals != null && signals.buyFactors.isNotEmpty) ...[
                 signalCard('BUY SETUP', signals.buyScore, signals.buyConfirmation, true),
                 const SizedBox(height: 12),
@@ -1480,7 +1566,7 @@ class _HomeState extends State<Home> {
                   'CONFIRMATION: separate 0 to 100 score measuring whether price and momentum support that direction.\n'
                   'EMA TREND STRATEGY: EMA 10 above EMA 21 gives a separate BUY trend score; EMA 21 above EMA 10 gives a separate SELL trend score. Fresh crosses are independent trend signals. A close-based 3.5% trailing exit is measured from the highest close since the latest bullish cross.\n'
                   'ICHIMOKU: Tenkan/Kijun fresh cross scores 25 points only when price is not extended beyond 1.5 ATR from the current visible Kumo. Cloud twists are forward-cloud momentum warnings, not standalone buy/sell signals. All Ichimoku calculations include the current live candle.\n\n'
-                  'A setup score is not a probability and is not an entry instruction by itself. A strong setup without confirmation remains a watch. Buy and sell scores are not mathematical opposites and can both be low or elevated. Scores use daily market data including the current live candle. On-chain and ETF flow factors are not included.',
+                  'UNIFIED SIGNAL: weighted confluence from independent BUY/SELL setup, confirmation, EMA trend, Stoch RSI cross, Ichimoku cross, Bollinger re-entry, CCI reversal and RSI(4)/CCI/Stoch RSI divergence families. Correlated oscillators are grouped by strategy family to limit double-counting. Elliott source count remains contextual only until BTC Radar has its own validated multi-timeframe wave engine. A setup score is not a probability or entry instruction. Live-candle signals are provisional until daily close. On-chain and ETF flow factors are not included.',
                   style: TextStyle(height: 1.5))),
               const SizedBox(height: 12),
               card(const Text(
