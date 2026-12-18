@@ -1370,7 +1370,7 @@ class _HomeState extends State<Home> {
               ] else
                 card(const Text('Insufficient history for reliable buy/sell scoring.')),
               const SizedBox(height: 12),
-              card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (signals != null) card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('TECHNICAL FACTORS', style: TextStyle(letterSpacing: 1.5, fontSize: 12)),
                 const SizedBox(height: 10),
                 Text('Bollinger re-entry BUY / SELL score: ${signals.bollingerBuyScore.toStringAsFixed(0)} / ${signals.bollingerSellScore.toStringAsFixed(0)} /25'),
@@ -1405,7 +1405,7 @@ class _HomeState extends State<Home> {
                 Text('Volume trend (7d/30d): ${volumeTrend(m!.analysisVolumes).toStringAsFixed(2)}x'),
                 Text('Bollinger position: ${(bollingerPosition(m!.analysisPrices, 20) * 100).toStringAsFixed(0)}%'),
               ])),
-              if (signals.buyFactors.isNotEmpty) ...[
+              if (signals != null && signals.buyFactors.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   const Text('BUY SCORE BREAKDOWN', style: TextStyle(letterSpacing: 1.5, fontSize: 12)),
