@@ -152,7 +152,7 @@ List<StrategyStats> compareStrategies(List<DailyBar> bars,
           trade = null;
         }
       } else if (_entry(model, bars, i-1)) {
-        entry = bars[i].open * (1 + costs);
+        entry = bars[i].open;
         highest = bars[i-1].close;
         stop = atr.isFinite ? entry - 2 * atr : 0;
         trade = _Trade(entry);
