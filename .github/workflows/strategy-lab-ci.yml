@@ -31,5 +31,13 @@ jobs:
         run: flutter test
       - name: Analyze
         run: flutter analyze
+      - name: Run live BTC historical backtest
+        run: dart run tool/btc_backtest.dart
+      - name: Upload backtest results
+        uses: actions/upload-artifact@v4
+        with:
+          name: btc-strategy-backtest
+          path: build/btc_strategy_backtest.json
+          if-no-files-found: error
       - name: Build release APK
         run: flutter build apk --release
