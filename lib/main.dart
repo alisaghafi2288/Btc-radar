@@ -835,7 +835,13 @@ UnifiedSignal unifiedSignal(
   SignalScores s,
   List<DivergenceSignal> divergences,
   List<double?> cciValues,
+  List<double> prices,
 ) {
+  final rsi4Values = rsiSeries(prices, 4);
+  final rsi4Now = rsi4Values.isNotEmpty ? rsi4Values.last : null;
+  final rsi4Prev = rsi4Values.length > 1 ? rsi4Values[rsi4Values.length - 2] : null;
+  final rsi4Buy = rsi4Now != null && rsi4Prev != null && rsi4Now <= 30 && rsi4Now > rsi4Prev;
+  final rsi4Sell = rsi4Now != null && rsi4Prev != null && rsi4Now >= 70 && rsi4Now < rsi4Prev;
   final cciNow = cciValues.isNotEmpty ? cciValues.last : null;
   final cciPrev = cciValues.length > 1 ? cciValues[cciValues.length - 2] : null;
   final cciBuy = cciNow != null && cciPrev != null && cciNow <= -100 && cciNow > cciPrev;
@@ -848,17 +854,17 @@ UnifiedSignal unifiedSignal(
     final hidden = items.length - regular;
     return (regular * 55.0 + hidden * 30.0).clamp(0.0, 100.0).toDouble();
   }
-  final buy = (s.buyScore * .25 + s.buyConfirmation * .15 +
-    s.emaBuyScore * .15 + (s.stochBuyScore / 30 * 100) * .10 +
-    (s.ichimokuBuyScore / 25 * 100) * .10 +
-    (s.bollingerBuyScore / 25 * 100) * .08 +
-    (cciBuy ? 100.0 : 0.0) * .07 +
+  final buy = (s.buyScore * .22 + s.buyConfirmation * .12 +
+    s.emaBuyScore * .14 + (s.stochBuyScore / 30 * 100) * .09 +
+    (s.ichimokuBuyScore / 25 * 100) * .09 +
+    (s.bollingerBuyScore / 25 * 100) * .07 +
+    (cciBuy ? 100.0 : 0.0) * .07 + (rsi4Buy ? 100.0 : 0.0) * .10 +
     divergenceStrength(bullishDivergences) * .10).clamp(0.0, 100.0).toDouble();
-  final sell = (s.sellScore * .25 + s.sellConfirmation * .15 +
-    s.emaSellScore * .15 + (s.stochExitScore / 30 * 100) * .10 +
-    (s.ichimokuSellScore / 25 * 100) * .10 +
-    (s.bollingerSellScore / 25 * 100) * .08 +
-    (cciSell ? 100.0 : 0.0) * .07 +
+  final sell = (s.sellScore * .22 + s.sellConfirmation * .12 +
+    s.emaSellScore * .14 + (s.stochExitScore / 30 * 100) * .09 +
+    (s.ichimokuSellScore / 25 * 100) * .09 +
+    (s.bollingerSellScore / 25 * 100) * .07 +
+    (cciSell ? 100.0 : 0.0) * .07 + (rsi4Sell ? 100.0 : 0.0) * .10 +
     divergenceStrength(bearishDivergences) * .10).clamp(0.0, 100.0).toDouble();
   final gap = (buy - sell).abs();
   final action = math.max(buy, sell) < 40 ? 'NO SIGNAL'
@@ -868,6 +874,8 @@ UnifiedSignal unifiedSignal(
   final reasons = <String>[
     if (cciBuy) 'CCI bullish recovery',
     if (cciSell) 'CCI bearish rollover',
+    if (rsi4Buy) 'RSI(4) oversold recovery',
+    if (rsi4Sell) 'RSI(4) overbought rollover',
     if (bullishDivergences.isNotEmpty) 'bullish divergence (${bullishDivergences.length})',
     if (bearishDivergences.isNotEmpty) 'bearish divergence (${bearishDivergences.length})',
     if (s.emaCrossUp) 'fresh EMA bullish cross',
@@ -1433,7 +1441,7 @@ class _HomeState extends State<Home> {
       : signalScores(m!.analysisPrices, m!.analysisVolumes, m!.analysisOpens, m!.analysisHighs, m!.analysisLows);
     final divergences = m == null ? <DivergenceSignal>[] : dailyDivergences(m!);
     final unified = signals == null || m == null ? null
-        : unifiedSignal(signals, divergences, cciAligned(m!));
+        : unifiedSignal(signals, divergences, cciAligned(m!), m!.analysisPrices);
     return Scaffold(
       appBar: AppBar(
           title: const Text('BTC Radar 6.1 by Ali Saghafi', style: TextStyle(fontWeight: FontWeight.w900)),
