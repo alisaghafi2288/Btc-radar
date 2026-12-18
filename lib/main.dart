@@ -1402,7 +1402,7 @@ class _HomeState extends State<Home> {
     final bars = <DailyBar>[
       for (int i = 0; i < count; i++)
         DailyBar(
-          time: DateTime.utc(2020).add(Duration(days: i)),
+          time: market.lastCandleCloseUtc.subtract(Duration(days: count - 1 - i)),
           open: market.opens[i], high: market.highs[i], low: market.lows[i],
           close: market.prices[i],
           volume: i < market.volumes.length ? market.volumes[i] : 0,
