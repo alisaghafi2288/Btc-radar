@@ -187,6 +187,64 @@ double bollingerPosition(List<double> x, int n) {
   return ((p - lower) / (upper - lower)).clamp(0.0, 1.0);
 }
 
+
+// Ichimoku Cloud (standard 9/26/52). Cloud values are aligned to the
+// candle where they are displayed: Span A/B are shifted 26 candles forward.
+class IchimokuData {
+  final List<double?> tenkan, kijun, spanA, spanB;
+  const IchimokuData(this.tenkan, this.kijun, this.spanA, this.spanB);
+}
+
+double? _midpointRange(List<double> highs, List<double> lows, int end, int period) {
+  final start = end - period + 1;
+  if (start < 0 || end >= highs.length || end >= lows.length) return null;
+  final hi = highs.sublist(start, end + 1).reduce(math.max);
+  final lo = lows.sublist(start, end + 1).reduce(math.min);
+  return (hi + lo) / 2;
+}
+
+IchimokuData ichimokuSeries(List<double> highs, List<double> lows) {
+  final n = math.min(highs.length, lows.length);
+  final tenkan = List<double?>.filled(n, null);
+  final kijun = List<double?>.filled(n, null);
+  final rawA = List<double?>.filled(n, null);
+  final rawB = List<double?>.filled(n, null);
+  for (var i = 0; i < n; i++) {
+    tenkan[i] = _midpointRange(highs, lows, i, 9);
+    kijun[i] = _midpointRange(highs, lows, i, 26);
+    final t = tenkan[i], k = kijun[i];
+    if (t != null && k != null) rawA[i] = (t + k) / 2;
+    rawB[i] = _midpointRange(highs, lows, i, 52);
+  }
+  final spanA = List<double?>.filled(n, null);
+  final spanB = List<double?>.filled(n, null);
+  for (var i = 26; i < n; i++) {
+    spanA[i] = rawA[i - 26];
+    spanB[i] = rawB[i - 26];
+  }
+  return IchimokuData(tenkan, kijun, spanA, spanB);
+}
+
+List<double> atrSeries(List<double> highs, List<double> lows, List<double> closes,
+    [int period = 14]) {
+  final n = [highs.length, lows.length, closes.length].reduce(math.min);
+  if (n < period + 1) return [];
+  final tr = <double>[];
+  for (var i = 1; i < n; i++) {
+    tr.add(math.max(highs[i] - lows[i],
+        math.max((highs[i] - closes[i - 1]).abs(),
+                 (lows[i] - closes[i - 1]).abs())));
+  }
+  final out = <double>[];
+  var value = tr.take(period).reduce((a, b) => a + b) / period;
+  out.add(value);
+  for (var i = period; i < tr.length; i++) {
+    value = (value * (period - 1) + tr[i]) / period;
+    out.add(value);
+  }
+  return out;
+}
+
 // ---------- Independent buy / sell signal engine ----------
 
 class SignalFactor {
@@ -201,7 +259,7 @@ class SignalScores {
   final double ema10, ema21, emaBuyScore, emaSellScore, emaTrailingStop;
   final bool emaCrossUp, emaCrossDown, emaTrailingExit;
   final double stochRsiK, stochRsiD, stochBuyScore, stochExitScore;
-  final bool stochBuyCross, stochExitCross;
+  final bool stochBuyCross, stochExitCross;\n  final double tenkan, kijun, ichimokuBuyScore, ichimokuSellScore;\n  final double cloudDistanceAtr;\n  final bool ichimokuCrossUp, ichimokuCrossDown, cloudTwistUp, cloudTwistDown, overextendedFromCloud;
   const SignalScores({
     required this.buyScore, required this.sellScore,
     required this.buyConfirmation, required this.sellConfirmation,
@@ -212,7 +270,7 @@ class SignalScores {
     required this.emaCrossUp, required this.emaCrossDown,
     required this.stochRsiK, required this.stochRsiD,
     required this.stochBuyScore, required this.stochExitScore,
-    required this.stochBuyCross, required this.stochExitCross,
+    required this.stochBuyCross, required this.stochExitCross,\n    required this.tenkan, required this.kijun,\n    required this.ichimokuBuyScore, required this.ichimokuSellScore,\n    required this.cloudDistanceAtr, required this.ichimokuCrossUp,\n    required this.ichimokuCrossDown, required this.cloudTwistUp,\n    required this.cloudTwistDown, required this.overextendedFromCloud,
   });
 }
 
@@ -223,7 +281,7 @@ double _factorTotal(List<SignalFactor> factors) =>
     factors.fold<double>(0, (sum, factor) => sum + factor.score)
         .clamp(0.0, 100.0).toDouble();
 
-SignalScores signalScores(List<double> prices, List<double> volumes, [List<double>? opens]) {
+SignalScores signalScores(List<double> prices, List<double> volumes, [List<double>? opens, List<double>? highs, List<double>? lows]) {
   if (prices.length < 200 || volumes.length < 30) {
     return const SignalScores(buyScore: 0, sellScore: 0,
       buyConfirmation: 0, sellConfirmation: 0,
@@ -232,7 +290,7 @@ SignalScores signalScores(List<double> prices, List<double> volumes, [List<doubl
       emaTrailingStop: 0, emaTrailingExit: false,
       emaCrossUp: false, emaCrossDown: false,
       stochRsiK: 50, stochRsiD: 50, stochBuyScore: 0,
-      stochExitScore: 0, stochBuyCross: false, stochExitCross: false);
+      stochExitScore: 0, stochBuyCross: false, stochExitCross: false,\n      tenkan: 0, kijun: 0, ichimokuBuyScore: 0, ichimokuSellScore: 0,\n      cloudDistanceAtr: 0, ichimokuCrossUp: false, ichimokuCrossDown: false,\n      cloudTwistUp: false, cloudTwistDown: false, overextendedFromCloud: false);
   }
   final p = prices.last;
   final s20 = sma(prices, 20), s50 = sma(prices, 50), s200 = sma(prices, 200);
@@ -263,6 +321,43 @@ SignalScores signalScores(List<double> prices, List<double> volumes, [List<doubl
       k < d && stochPrevK > 80 && stochPrevD > 80 && k > 80 && d > 80;
   final stochBuyScore = stochBuyCross ? 30.0 : 0.0;
   final stochExitScore = stochExitCross ? 30.0 : 0.0;
+  // Ichimoku uses true candle highs/lows; close-only fallbacks keep the
+  // public signalScores helper backward-compatible for older tests/callers.
+  final hi = highs != null && highs.length == prices.length ? highs : prices;
+  final lo = lows != null && lows.length == prices.length ? lows : prices;
+  final ichi = ichimokuSeries(hi, lo);
+  final hasIchi = ichi.tenkan.length >= 2 &&
+      ichi.tenkan.last != null && ichi.kijun.last != null &&
+      ichi.tenkan[ichi.tenkan.length - 2] != null &&
+      ichi.kijun[ichi.kijun.length - 2] != null;
+  final tenkan = hasIchi ? ichi.tenkan.last! : 0.0;
+  final kijun = hasIchi ? ichi.kijun.last! : 0.0;
+  final ichimokuCrossUp = hasIchi &&
+      ichi.tenkan[ichi.tenkan.length - 2]! <= ichi.kijun[ichi.kijun.length - 2]! &&
+      tenkan > kijun;
+  final ichimokuCrossDown = hasIchi &&
+      ichi.tenkan[ichi.tenkan.length - 2]! >= ichi.kijun[ichi.kijun.length - 2]! &&
+      tenkan < kijun;
+  final atrs = atrSeries(hi, lo, prices);
+  final atr = atrs.isEmpty ? 0.0 : atrs.last;
+  final cloudA = ichi.spanA.isEmpty ? null : ichi.spanA.last;
+  final cloudB = ichi.spanB.isEmpty ? null : ichi.spanB.last;
+  final prevCloudA = ichi.spanA.length < 2 ? null : ichi.spanA[ichi.spanA.length - 2];
+  final prevCloudB = ichi.spanB.length < 2 ? null : ichi.spanB[ichi.spanB.length - 2];
+  final cloudReady = cloudA != null && cloudB != null;
+  final cloudTop = cloudReady ? math.max(cloudA!, cloudB!) : 0.0;
+  final cloudBottom = cloudReady ? math.min(cloudA!, cloudB!) : 0.0;
+  final cloudGap = !cloudReady ? 0.0 : p > cloudTop
+      ? p - cloudTop : p < cloudBottom ? cloudBottom - p : 0.0;
+  final cloudDistanceAtr = atr > 0 ? cloudGap / atr : 0.0;
+  // Beyond 1.5 ATR from the nearest cloud edge is treated as extended.
+  final overextendedFromCloud = cloudReady && atr > 0 && cloudDistanceAtr > 1.5;
+  final cloudTwistUp = cloudReady && prevCloudA != null && prevCloudB != null &&
+      prevCloudA <= prevCloudB && cloudA! > cloudB!;
+  final cloudTwistDown = cloudReady && prevCloudA != null && prevCloudB != null &&
+      prevCloudA >= prevCloudB && cloudA! < cloudB!;
+  final ichimokuBuyScore = ichimokuCrossUp ? 25.0 : 0.0;
+  final ichimokuSellScore = ichimokuCrossDown ? 25.0 : 0.0;
   final ema10Series = emaSeries(prices, 10);
   final ema21Series = emaSeries(prices, 21);
   final ema10 = ema10Series.last, ema21 = ema21Series.last;
@@ -351,7 +446,7 @@ SignalScores signalScores(List<double> prices, List<double> volumes, [List<doubl
     emaCrossUp: emaCrossUp, emaCrossDown: emaCrossDown,
     stochRsiK: k, stochRsiD: d, stochBuyScore: stochBuyScore,
     stochExitScore: stochExitScore, stochBuyCross: stochBuyCross,
-    stochExitCross: stochExitCross);
+    stochExitCross: stochExitCross,\n    tenkan: tenkan, kijun: kijun,\n    ichimokuBuyScore: ichimokuBuyScore, ichimokuSellScore: ichimokuSellScore,\n    cloudDistanceAtr: cloudDistanceAtr, ichimokuCrossUp: ichimokuCrossUp,\n    ichimokuCrossDown: ichimokuCrossDown, cloudTwistUp: cloudTwistUp,\n    cloudTwistDown: cloudTwistDown, overextendedFromCloud: overextendedFromCloud);
 }
 
 String setupLabel(double score) {
@@ -1197,7 +1292,7 @@ class _HomeState extends State<Home> {
   @override
   Widget build(BuildContext context) {
     final signals = m == null ? null
-      : signalScores(m!.analysisPrices, m!.analysisVolumes, m!.analysisOpens);
+      : signalScores(m!.analysisPrices, m!.analysisVolumes, m!.analysisOpens, m!.analysisHighs, m!.analysisLows);
     return Scaffold(
       appBar: AppBar(
           title: const Text('BTC Radar 6.1 by Ali Saghafi', style: TextStyle(fontWeight: FontWeight.w900)),
@@ -1244,6 +1339,14 @@ class _HomeState extends State<Home> {
               card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('TECHNICAL FACTORS', style: TextStyle(letterSpacing: 1.5, fontSize: 12)),
                 const SizedBox(height: 10),
+                Text('Ichimoku Tenkan / Kijun: ${usd(signals.tenkan)} / ${usd(signals.kijun)}'),
+                Text('Ichimoku BUY / SELL cross score: ${signals.ichimokuBuyScore.toStringAsFixed(0)} / ${signals.ichimokuSellScore.toStringAsFixed(0)} /25'),
+                if (signals.ichimokuCrossUp) const Text('ICHIMOKU TENKAN CROSSED ABOVE KIJUN — BUY', style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold)),
+                if (signals.ichimokuCrossDown) const Text('ICHIMOKU TENKAN CROSSED BELOW KIJUN — SELL', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+                Text('Price distance from cloud: ${signals.cloudDistanceAtr.toStringAsFixed(2)} ATR'),
+                if (signals.overextendedFromCloud) const Text('PRICE EXTENDED FROM KUMO — AVOID CHASING', style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold)),
+                if (signals.cloudTwistUp) const Text('KUMO TWIST UP — SHARP-MOVE WATCH', style: TextStyle(color: Colors.greenAccent)),
+                if (signals.cloudTwistDown) const Text('KUMO TWIST DOWN — SHARP-MOVE WATCH', style: TextStyle(color: Colors.redAccent)),
                 Text('EMA 10: ${usd(emaSeries(m!.analysisPrices, 10).last)}'),
                 Text('EMA 21: ${usd(emaSeries(m!.analysisPrices, 21).last)}'),
                 Text('Stoch RSI K / D: ${signals.stochRsiK.toStringAsFixed(1)} / ${signals.stochRsiD.toStringAsFixed(1)}'),
