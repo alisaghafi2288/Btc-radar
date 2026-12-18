@@ -81,6 +81,15 @@ void main() {
       expect(result.emaTrailingStop, greaterThan(0));
       expect(result.emaTrailingExit, isTrue);
     });
+    test('Stoch RSI extreme crossover scores are independently exposed', () {
+      final prices = List<double>.generate(500,
+        (i) => 50000 + 9000 * math.sin(i / 11) + i * 4.0);
+      final result = signalScores(prices, List<double>.filled(500, 1000));
+      expect(result.stochRsiK, inInclusiveRange(0, 100));
+      expect(result.stochRsiD, inInclusiveRange(0, 100));
+      expect(result.stochBuyScore, anyOf(0, 30));
+      expect(result.stochExitScore, anyOf(0, 30));
+    });
     test('scores and confirmations stay bounded', () {
       final prices = List<double>.generate(500,
         (i) => 50000 + 9000 * math.sin(i / 11) + i * 4.0);
