@@ -304,6 +304,27 @@ SignalScores signalScores(List<double> prices, List<double> volumes, [List<doubl
   final weakening = macdNow.hist < macdPrev.hist;
   final vol = volumeTrend(volumes);
   final bb = bollingerPosition(prices, 20);
+  final bands = bollingerBands(prices, 20, 2);
+  final hasBands = prices.length >= 21 &&
+      bands.upper[prices.length - 1] != null &&
+      bands.lower[prices.length - 1] != null &&
+      bands.upper[prices.length - 2] != null &&
+      bands.lower[prices.length - 2] != null;
+  final prevClose = prices.length > 1 ? prices[prices.length - 2] : p;
+  final prevUpper = hasBands ? bands.upper[prices.length - 2]! : p;
+  final prevLower = hasBands ? bands.lower[prices.length - 2]! : p;
+  final currentUpper = hasBands ? bands.upper.last! : p;
+  final currentLower = hasBands ? bands.lower.last! : p;
+  final currentOpen = opens != null && opens.length == prices.length ? opens.last : p;
+  final previousOutsideLower = hasBands && prevClose < prevLower;
+  final previousOutsideUpper = hasBands && prevClose > prevUpper;
+  final bollingerReentryBuy = previousOutsideLower && p > currentOpen &&
+      p >= currentLower && p <= currentUpper;
+  final bollingerReentrySell = previousOutsideUpper && p < currentOpen &&
+      p <= currentUpper && p >= currentLower;
+  final bollingerBuyScore = bollingerReentryBuy ? 25.0 : 0.0;
+  final bollingerSellScore = bollingerReentrySell ? 25.0 : 0.0;
+
   final rsis = rsiSeries(prices, 14);
   final rsiUp = rsis.length > 1 && (rsis.last ?? 50) > (rsis[rsis.length - 2] ?? 50);
   final rsiDown = rsis.length > 1 && (rsis.last ?? 50) < (rsis[rsis.length - 2] ?? 50);
@@ -446,7 +467,9 @@ SignalScores signalScores(List<double> prices, List<double> volumes, [List<doubl
     emaCrossUp: emaCrossUp, emaCrossDown: emaCrossDown,
     stochRsiK: k, stochRsiD: d, stochBuyScore: stochBuyScore,
     stochExitScore: stochExitScore, stochBuyCross: stochBuyCross,
-    stochExitCross: stochExitCross,\n    tenkan: tenkan, kijun: kijun,\n    ichimokuBuyScore: ichimokuBuyScore, ichimokuSellScore: ichimokuSellScore,\n    cloudDistanceAtr: cloudDistanceAtr, ichimokuCrossUp: ichimokuCrossUp,\n    ichimokuCrossDown: ichimokuCrossDown, cloudTwistUp: cloudTwistUp,\n    cloudTwistDown: cloudTwistDown, overextendedFromCloud: overextendedFromCloud);
+    stochExitCross: stochExitCross,\n    tenkan: tenkan, kijun: kijun,\n    ichimokuBuyScore: ichimokuBuyScore, ichimokuSellScore: ichimokuSellScore,\n    cloudDistanceAtr: cloudDistanceAtr, ichimokuCrossUp: ichimokuCrossUp,\n    ichimokuCrossDown: ichimokuCrossDown, cloudTwistUp: cloudTwistUp,\n    cloudTwistDown: cloudTwistDown, overextendedFromCloud: overextendedFromCloud,
+    bollingerBuyScore: bollingerBuyScore, bollingerSellScore: bollingerSellScore,
+    bollingerReentryBuy: bollingerReentryBuy, bollingerReentrySell: bollingerReentrySell);
 }
 
 String setupLabel(double score) {
@@ -1339,6 +1362,9 @@ class _HomeState extends State<Home> {
               card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 const Text('TECHNICAL FACTORS', style: TextStyle(letterSpacing: 1.5, fontSize: 12)),
                 const SizedBox(height: 10),
+                Text('Bollinger re-entry BUY / SELL score: ${signals.bollingerBuyScore.toStringAsFixed(0)} / ${signals.bollingerSellScore.toStringAsFixed(0)} /25'),
+                if (signals.bollingerReentryBuy) const Text('BOLLINGER LOWER-BAND RE-ENTRY — BUY', style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold)),
+                if (signals.bollingerReentrySell) const Text('BOLLINGER UPPER-BAND RE-ENTRY — SELL', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
                 Text('Ichimoku Tenkan / Kijun: ${usd(signals.tenkan)} / ${usd(signals.kijun)}'),
                 Text('Ichimoku BUY / SELL cross score: ${signals.ichimokuBuyScore.toStringAsFixed(0)} / ${signals.ichimokuSellScore.toStringAsFixed(0)} /25'),
                 if (signals.ichimokuCrossUp && !signals.overextendedFromCloud) const Text('ICHIMOKU TENKAN CROSSED ABOVE KIJUN — BUY', style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold)),
