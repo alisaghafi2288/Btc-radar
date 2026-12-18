@@ -484,7 +484,12 @@ SignalScores signalScores(List<double> prices, List<double> volumes, [List<doubl
     emaCrossUp: emaCrossUp, emaCrossDown: emaCrossDown,
     stochRsiK: k, stochRsiD: d, stochBuyScore: stochBuyScore,
     stochExitScore: stochExitScore, stochBuyCross: stochBuyCross,
-    stochExitCross: stochExitCross,\n    tenkan: tenkan, kijun: kijun,\n    ichimokuBuyScore: ichimokuBuyScore, ichimokuSellScore: ichimokuSellScore,\n    cloudDistanceAtr: cloudDistanceAtr, ichimokuCrossUp: ichimokuCrossUp,\n    ichimokuCrossDown: ichimokuCrossDown, cloudTwistUp: cloudTwistUp,\n    cloudTwistDown: cloudTwistDown, overextendedFromCloud: overextendedFromCloud,
+    stochExitCross: stochExitCross,
+    tenkan: tenkan, kijun: kijun,
+    ichimokuBuyScore: ichimokuBuyScore, ichimokuSellScore: ichimokuSellScore,
+    cloudDistanceAtr: cloudDistanceAtr, ichimokuCrossUp: ichimokuCrossUp,
+    ichimokuCrossDown: ichimokuCrossDown, cloudTwistUp: cloudTwistUp,
+    cloudTwistDown: cloudTwistDown, overextendedFromCloud: overextendedFromCloud,
     bollingerBuyScore: bollingerBuyScore, bollingerSellScore: bollingerSellScore,
     bollingerReentryBuy: bollingerReentryBuy, bollingerReentrySell: bollingerReentrySell);
 }
@@ -1443,7 +1448,8 @@ class _HomeState extends State<Home> {
                   'BUY SETUP: independent score from 0 to 100; higher means stronger potential bottom / rebound conditions.\n'
                   'SELL SETUP: independent score from 0 to 100; higher means stronger potential top / downside-risk conditions.\n'
                   'CONFIRMATION: separate 0 to 100 score measuring whether price and momentum support that direction.\n'
-                  'EMA TREND STRATEGY: EMA 10 above EMA 21 gives a separate BUY trend score; EMA 21 above EMA 10 gives a separate SELL trend score. Fresh crosses are independent trend signals. A close-based 3.5% trailing exit is measured from the highest close since the latest bullish cross.\n'\n                  'ICHIMOKU: Tenkan/Kijun fresh cross scores 25 points only when price is not extended beyond 1.5 ATR from the current visible Kumo. Cloud twists are forward-cloud momentum warnings, not standalone buy/sell signals. All Ichimoku calculations include the current live candle.\n\n'
+                  'EMA TREND STRATEGY: EMA 10 above EMA 21 gives a separate BUY trend score; EMA 21 above EMA 10 gives a separate SELL trend score. Fresh crosses are independent trend signals. A close-based 3.5% trailing exit is measured from the highest close since the latest bullish cross.\n'
+                  'ICHIMOKU: Tenkan/Kijun fresh cross scores 25 points only when price is not extended beyond 1.5 ATR from the current visible Kumo. Cloud twists are forward-cloud momentum warnings, not standalone buy/sell signals. All Ichimoku calculations include the current live candle.\n\n'
                   'A setup score is not a probability and is not an entry instruction by itself. A strong setup without confirmation remains a watch. Buy and sell scores are not mathematical opposites and can both be low or elevated. Scores use daily market data including the current live candle. On-chain and ETF flow factors are not included.',
                   style: TextStyle(height: 1.5))),
               const SizedBox(height: 12),
