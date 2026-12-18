@@ -356,8 +356,8 @@ SignalScores signalScores(List<double> prices, List<double> volumes, [List<doubl
       prevCloudA <= prevCloudB && cloudA! > cloudB!;
   final cloudTwistDown = cloudReady && prevCloudA != null && prevCloudB != null &&
       prevCloudA >= prevCloudB && cloudA! < cloudB!;
-  final ichimokuBuyScore = ichimokuCrossUp ? 25.0 : 0.0;
-  final ichimokuSellScore = ichimokuCrossDown ? 25.0 : 0.0;
+  final ichimokuBuyScore = ichimokuCrossUp && !overextendedFromCloud ? 25.0 : 0.0;
+  final ichimokuSellScore = ichimokuCrossDown && !overextendedFromCloud ? 25.0 : 0.0;
   final ema10Series = emaSeries(prices, 10);
   final ema21Series = emaSeries(prices, 21);
   final ema10 = ema10Series.last, ema21 = ema21Series.last;
@@ -1341,8 +1341,8 @@ class _HomeState extends State<Home> {
                 const SizedBox(height: 10),
                 Text('Ichimoku Tenkan / Kijun: ${usd(signals.tenkan)} / ${usd(signals.kijun)}'),
                 Text('Ichimoku BUY / SELL cross score: ${signals.ichimokuBuyScore.toStringAsFixed(0)} / ${signals.ichimokuSellScore.toStringAsFixed(0)} /25'),
-                if (signals.ichimokuCrossUp) const Text('ICHIMOKU TENKAN CROSSED ABOVE KIJUN — BUY', style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold)),
-                if (signals.ichimokuCrossDown) const Text('ICHIMOKU TENKAN CROSSED BELOW KIJUN — SELL', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+                if (signals.ichimokuCrossUp && !signals.overextendedFromCloud) const Text('ICHIMOKU TENKAN CROSSED ABOVE KIJUN — BUY', style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold)),
+                if (signals.ichimokuCrossDown && !signals.overextendedFromCloud) const Text('ICHIMOKU TENKAN CROSSED BELOW KIJUN — SELL', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
                 Text('Price distance from cloud: ${signals.cloudDistanceAtr.toStringAsFixed(2)} ATR'),
                 if (signals.overextendedFromCloud) const Text('PRICE EXTENDED FROM KUMO — AVOID CHASING', style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold)),
                 if (signals.cloudTwistUp) const Text('KUMO TWIST UP — SHARP-MOVE WATCH', style: TextStyle(color: Colors.greenAccent)),
@@ -1400,7 +1400,7 @@ class _HomeState extends State<Home> {
                   'BUY SETUP: independent score from 0 to 100; higher means stronger potential bottom / rebound conditions.\n'
                   'SELL SETUP: independent score from 0 to 100; higher means stronger potential top / downside-risk conditions.\n'
                   'CONFIRMATION: separate 0 to 100 score measuring whether price and momentum support that direction.\n'
-                  'EMA TREND STRATEGY: EMA 10 above EMA 21 gives a separate BUY trend score; EMA 21 above EMA 10 gives a separate SELL trend score. Fresh crosses are independent trend signals. A close-based 3.5% trailing exit is measured from the highest close since the latest bullish cross. EMA is kept separate from mean-reversion setup scores.\n\n'
+                  'EMA TREND STRATEGY: EMA 10 above EMA 21 gives a separate BUY trend score; EMA 21 above EMA 10 gives a separate SELL trend score. Fresh crosses are independent trend signals. A close-based 3.5% trailing exit is measured from the highest close since the latest bullish cross.\n'\n                  'ICHIMOKU: Tenkan/Kijun fresh cross scores 25 points only when price is not extended beyond 1.5 ATR from the current visible Kumo. Cloud twists are forward-cloud momentum warnings, not standalone buy/sell signals. All Ichimoku calculations include the current live candle.\n\n'
                   'A setup score is not a probability and is not an entry instruction by itself. A strong setup without confirmation remains a watch. Buy and sell scores are not mathematical opposites and can both be low or elevated. Scores use daily market data including the current live candle. On-chain and ETF flow factors are not included.',
                   style: TextStyle(height: 1.5))),
               const SizedBox(height: 12),
