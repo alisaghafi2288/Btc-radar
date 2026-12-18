@@ -1,0 +1,47 @@
+name: BTC Radar Strategy Lab Validation
+
+on:
+  push:
+    branches:
+      - feature/adaptive-trend-engine-v2
+  pull_request:
+    branches:
+      - ai-overhaul-audit
+
+concurrency:
+  group: btc-radar-strategy-lab
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Install Flutter
+        run: |
+          git clone --depth 1 --branch stable https://github.com/flutter/flutter.git "$HOME/flutter"
+          echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+          "$HOME/flutter/bin/flutter" --version
+      - name: Create Android project
+        run: flutter create . --platforms android
+      - name: Remove generated template widget test
+        run: rm -f test/widget_test.dart
+      - name: Get dependencies
+        run: flutter pub get
+      - name: Run unit tests
+        run: flutter test
+      - name: Analyze
+        run: flutter analyze
+      - name: Run live BTC historical backtest
+        run: dart run tool/btc_backtest.dart
+      - name: Upload backtest results
+        uses: actions/upload-artifact@v4
+        with:
+          name: btc-strategy-backtest
+          path: build/btc_strategy_backtest.json
+          if-no-files-found: error
+      - name: Build release APK
+        run: flutter build apk --release
