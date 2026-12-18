@@ -188,6 +188,36 @@ double bollingerPosition(List<double> x, int n) {
 }
 
 
+ 
+class BollingerBands {
+  final List<double?> upper, middle, lower;
+  const BollingerBands(this.upper, this.middle, this.lower);
+}
+
+// Population standard deviation, aligned one-for-one with the candle series.
+BollingerBands bollingerBands(List<double> closes,
+    [int period = 20, double multiplier = 2]) {
+  final upper = List<double?>.filled(closes.length, null);
+  final middle = List<double?>.filled(closes.length, null);
+  final lower = List<double?>.filled(closes.length, null);
+  if (period <= 0 || closes.length < period) {
+    return BollingerBands(upper, middle, lower);
+  }
+  for (int i = period - 1; i < closes.length; i++) {
+    final window = closes.sublist(i - period + 1, i + 1);
+    final mean = window.reduce((a, b) => a + b) / period;
+    final variance = window
+        .map((v) => (v - mean) * (v - mean))
+        .reduce((a, b) => a + b) / period;
+    final deviation = math.sqrt(variance);
+    middle[i] = mean;
+    upper[i] = mean + multiplier * deviation;
+    lower[i] = mean - multiplier * deviation;
+  }
+  return BollingerBands(upper, middle, lower);
+}
+
+
 // Ichimoku Cloud (standard 9/26/52). Cloud values are aligned to the
 // candle where they are displayed: Span A/B are shifted 26 candles forward.
 class IchimokuData {
