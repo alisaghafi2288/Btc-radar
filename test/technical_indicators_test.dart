@@ -24,6 +24,15 @@ void main() {
       expect(values, isNotEmpty);
       expect(values.every((v) => v == 0), isTrue);
     });
+    test('Bollinger bands use 20-period population standard deviation', () {
+      final closes = List<double>.filled(25, 100);
+      final bands = bollingerBands(closes);
+      expect(bands.middle[18], isNull);
+      expect(bands.middle[19], 100);
+      expect(bands.upper[19], 100);
+      expect(bands.lower[19], 100);
+      expect(bands.upper.last, 100);
+    });
     test('Ichimoku uses 9/26/52 ranges and shifts cloud 26 candles forward', () {
       final highs = List<double>.generate(100, (i) => 100 + i.toDouble());
       final lows = List<double>.generate(100, (i) => 90 + i.toDouble());
