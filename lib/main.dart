@@ -259,7 +259,10 @@ class SignalScores {
   final double ema10, ema21, emaBuyScore, emaSellScore, emaTrailingStop;
   final bool emaCrossUp, emaCrossDown, emaTrailingExit;
   final double stochRsiK, stochRsiD, stochBuyScore, stochExitScore;
-  final bool stochBuyCross, stochExitCross;\n  final double tenkan, kijun, ichimokuBuyScore, ichimokuSellScore;\n  final double cloudDistanceAtr;\n  final bool ichimokuCrossUp, ichimokuCrossDown, cloudTwistUp, cloudTwistDown, overextendedFromCloud;
+  final bool stochBuyCross, stochExitCross;
+  final double tenkan, kijun, ichimokuBuyScore, ichimokuSellScore;
+  final double cloudDistanceAtr;
+  final bool ichimokuCrossUp, ichimokuCrossDown, cloudTwistUp, cloudTwistDown, overextendedFromCloud;
   const SignalScores({
     required this.buyScore, required this.sellScore,
     required this.buyConfirmation, required this.sellConfirmation,
@@ -270,7 +273,12 @@ class SignalScores {
     required this.emaCrossUp, required this.emaCrossDown,
     required this.stochRsiK, required this.stochRsiD,
     required this.stochBuyScore, required this.stochExitScore,
-    required this.stochBuyCross, required this.stochExitCross,\n    required this.tenkan, required this.kijun,\n    required this.ichimokuBuyScore, required this.ichimokuSellScore,\n    required this.cloudDistanceAtr, required this.ichimokuCrossUp,\n    required this.ichimokuCrossDown, required this.cloudTwistUp,\n    required this.cloudTwistDown, required this.overextendedFromCloud,
+    required this.stochBuyCross, required this.stochExitCross,
+    required this.tenkan, required this.kijun,
+    required this.ichimokuBuyScore, required this.ichimokuSellScore,
+    required this.cloudDistanceAtr, required this.ichimokuCrossUp,
+    required this.ichimokuCrossDown, required this.cloudTwistUp,
+    required this.cloudTwistDown, required this.overextendedFromCloud,
   });
 }
 
@@ -290,7 +298,10 @@ SignalScores signalScores(List<double> prices, List<double> volumes, [List<doubl
       emaTrailingStop: 0, emaTrailingExit: false,
       emaCrossUp: false, emaCrossDown: false,
       stochRsiK: 50, stochRsiD: 50, stochBuyScore: 0,
-      stochExitScore: 0, stochBuyCross: false, stochExitCross: false,\n      tenkan: 0, kijun: 0, ichimokuBuyScore: 0, ichimokuSellScore: 0,\n      cloudDistanceAtr: 0, ichimokuCrossUp: false, ichimokuCrossDown: false,\n      cloudTwistUp: false, cloudTwistDown: false, overextendedFromCloud: false);
+      stochExitScore: 0, stochBuyCross: false, stochExitCross: false,
+      tenkan: 0, kijun: 0, ichimokuBuyScore: 0, ichimokuSellScore: 0,
+      cloudDistanceAtr: 0, ichimokuCrossUp: false, ichimokuCrossDown: false,
+      cloudTwistUp: false, cloudTwistDown: false, overextendedFromCloud: false);
   }
   final p = prices.last;
   final s20 = sma(prices, 20), s50 = sma(prices, 50), s200 = sma(prices, 200);
