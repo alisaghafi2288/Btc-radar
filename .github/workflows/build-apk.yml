@@ -70,8 +70,23 @@ jobs:
       - name: Analyze Dart code
         run: flutter analyze
 
-      - name: Build APK
-        run: flutter build apk --release
+      - name: Build APK (retry transient Maven / Gradle resolution failures)
+        shell: bash
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            echo "APK build attempt ${attempt}/3"
+            if flutter build apk --release; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              delay=$((attempt * 30))
+              echo "Gradle dependency resolution/build failed; retrying in ${delay}s..."
+              sleep "$delay"
+            fi
+          done
+          echo "APK build failed after 3 attempts."
+          exit 1
 
       - name: Upload APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
