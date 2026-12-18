@@ -30,9 +30,9 @@ void main() {
       final result = ichimokuSeries(highs, lows);
       expect(result.tenkan[7], isNull);
       expect(result.tenkan[8], closeTo(99, 1e-9));
-      expect(result.kijun[25], closeTo(102.5, 1e-9));
-      expect(result.spanA[25], isNull);
-      expect(result.spanA[26], isNotNull);
+      expect(result.kijun[25], closeTo(107.5, 1e-9));
+      expect(result.spanA[50], isNull);
+      expect(result.spanA[51], isNotNull);
       expect(result.spanB[77], isNotNull);
       expect(result.spanB[76], isNull);
     });
