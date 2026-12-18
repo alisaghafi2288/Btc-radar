@@ -1,7 +1,11 @@
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
+// Flutter's current stable SDK still requires Material widgets from this library.
+// Keep the compatibility import while suppressing its deprecation info diagnostic.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
@@ -29,7 +33,22 @@ class Market {
   final List<double> prices;
   final List<double> volumes;
   final List<double> highs, lows;
-  Market(this.price, this.change, this.opens, this.prices, this.volumes, this.highs, this.lows);
+  final DateTime lastCandleCloseUtc;
+  // Current forming OHLCV is held separately from immutable completed history.
+  final double? liveOpen, liveHigh, liveLow, liveClose, liveVolume;
+  final DateTime? liveCandleOpenUtc;
+  Market(this.price, this.change, this.opens, this.prices, this.volumes,
+      this.highs, this.lows, this.lastCandleCloseUtc,
+      {this.liveOpen, this.liveHigh, this.liveLow, this.liveClose,
+       this.liveVolume, this.liveCandleOpenUtc});
+
+  // Unified live series: completed history plus exactly one current candle.
+  // Every refresh replaces this last point; it never duplicates or drops it.
+  List<double> get analysisOpens => liveOpen == null ? opens : [...opens, liveOpen!];
+  List<double> get analysisHighs => liveHigh == null ? highs : [...highs, liveHigh!];
+  List<double> get analysisLows => liveLow == null ? lows : [...lows, liveLow!];
+  List<double> get analysisPrices => liveClose == null ? prices : [...prices, liveClose!];
+  List<double> get analysisVolumes => liveVolume == null ? volumes : [...volumes, liveVolume!];
 }
 
 // ---------- Technical indicators ----------
@@ -48,17 +67,37 @@ List<double> emaSeries(List<double> x, int n) {
   return out;
 }
 
-double rsi(List<double> x, int n) {
-  if (x.length <= n) return 50;
-  double gains = 0, losses = 0;
-  for (int i = x.length - n; i < x.length; i++) {
-    final d = x[i] - x[i - 1];
-    if (d > 0) gains += d; else losses -= d;
+// Wilder RSI series, aligned to input candle indices.
+List<double?> rsiSeries(List<double> prices, int period) {
+  final out = List<double?>.filled(prices.length, null);
+  if (period <= 0 || prices.length <= period) return out;
+  double averageGain = 0, averageLoss = 0;
+  for (int i = 1; i <= period; i++) {
+    final change = prices[i] - prices[i - 1];
+    if (change > 0) { averageGain += change; } else { averageLoss -= change; }
   }
-  if (losses == 0) return 100;
-  final rs = (gains / n) / (losses / n);
-  return 100 - (100 / (1 + rs));
+  averageGain /= period;
+  averageLoss /= period;
+  double current() {
+    if (averageGain == 0 && averageLoss == 0) return 50;
+    if (averageLoss == 0) return 100;
+    if (averageGain == 0) return 0;
+    return 100 - 100 / (1 + averageGain / averageLoss);
+  }
+  out[period] = current();
+  for (int i = period + 1; i < prices.length; i++) {
+    final change = prices[i] - prices[i - 1];
+    final gain = change > 0 ? change : 0.0;
+    final loss = change < 0 ? -change : 0.0;
+    averageGain = (averageGain * (period - 1) + gain) / period;
+    averageLoss = (averageLoss * (period - 1) + loss) / period;
+    out[i] = current();
+  }
+  return out;
 }
+
+double rsi(List<double> x, int n) =>
+    x.length <= n ? 50 : (rsiSeries(x, n).last ?? 50);
 
 class StochRsiData {
   final List<double> k;
@@ -68,22 +107,16 @@ class StochRsiData {
 
 StochRsiData stochasticRsi(List<double> prices) {
   const period = 14;
-  if (prices.length < 35) return StochRsiData([], []);
-  final rsis = <double>[];
-  for (int i = period; i < prices.length; i++) {
-    double gains = 0, losses = 0;
-    for (int j = i - period + 1; j <= i; j++) {
-      final delta = prices[j] - prices[j - 1];
-      if (delta > 0) { gains += delta; } else { losses -= delta; }
-    }
-    final gain = gains / period, loss = losses / period;
-    rsis.add(gain == 0 && loss == 0 ? 50 : loss == 0 ? 100 : 100 - 100 / (1 + gain / loss));
-  }
+  if (prices.length < 32) return StochRsiData([], []);
+  final rsis = rsiSeries(prices, period);
   final raw = <double>[];
-  for (int i = period - 1; i < rsis.length; i++) {
-    final w = rsis.sublist(i - period + 1, i + 1);
-    final low = w.reduce(math.min), high = w.reduce(math.max);
-    raw.add(high == low ? 50 : (rsis[i] - low) / (high - low) * 100);
+  // A 14-value Wilder RSI window first becomes available at candle 27.
+  for (int i = period * 2 - 1; i < prices.length; i++) {
+    final window = rsis.sublist(i - period + 1, i + 1)
+        .whereType<double>().toList();
+    if (window.length != period) continue;
+    final low = window.reduce(math.min), high = window.reduce(math.max);
+    raw.add(high == low ? 50 : (rsis[i]! - low) / (high - low) * 100);
   }
   final k = <double>[];
   for (int i = 2; i < raw.length; i++) {
@@ -154,58 +187,364 @@ double bollingerPosition(List<double> x, int n) {
   return ((p - lower) / (upper - lower)).clamp(0.0, 1.0);
 }
 
-// ---------- Composite radar score ----------
 
-class ScoreBreakdown {
-  final double score;
-  final double trendComponent, rsiComponent, drawdownComponent, macdComponent, volumeComponent, bollingerComponent;
-  ScoreBreakdown(this.score, this.trendComponent, this.rsiComponent,
-      this.drawdownComponent, this.macdComponent, this.volumeComponent, this.bollingerComponent);
+ 
+class BollingerBands {
+  final List<double?> upper, middle, lower;
+  const BollingerBands(this.upper, this.middle, this.lower);
 }
 
-ScoreBreakdown radarScore(List<double> x, List<double> v) {
-  if (x.length < 200) {
-    return ScoreBreakdown(50, 0, 0, 0, 0, 0, 0);
+// Population standard deviation, aligned one-for-one with the candle series.
+BollingerBands bollingerBands(List<double> closes,
+    [int period = 20, double multiplier = 2]) {
+  final upper = List<double?>.filled(closes.length, null);
+  final middle = List<double?>.filled(closes.length, null);
+  final lower = List<double?>.filled(closes.length, null);
+  if (period <= 0 || closes.length < period) {
+    return BollingerBands(upper, middle, lower);
   }
-  final p = x.last, s50 = sma(x, 50), s200 = sma(x, 200), rr = rsi(x, 14);
-  final year = x.length > 365 ? x.sublist(x.length - 365) : x;
+  for (int i = period - 1; i < closes.length; i++) {
+    final window = closes.sublist(i - period + 1, i + 1);
+    final mean = window.reduce((a, b) => a + b) / period;
+    final variance = window
+        .map((v) => (v - mean) * (v - mean))
+        .reduce((a, b) => a + b) / period;
+    final deviation = math.sqrt(variance);
+    middle[i] = mean;
+    upper[i] = mean + multiplier * deviation;
+    lower[i] = mean - multiplier * deviation;
+  }
+  return BollingerBands(upper, middle, lower);
+}
+
+
+// Ichimoku Cloud (standard 9/26/52). Cloud values are aligned to the
+// candle where they are displayed: Span A/B are shifted 26 candles forward.
+class IchimokuData {
+  final List<double?> tenkan, kijun, spanA, spanB;
+  const IchimokuData(this.tenkan, this.kijun, this.spanA, this.spanB);
+}
+
+double? _midpointRange(List<double> highs, List<double> lows, int end, int period) {
+  final start = end - period + 1;
+  if (start < 0 || end >= highs.length || end >= lows.length) return null;
+  final hi = highs.sublist(start, end + 1).reduce(math.max);
+  final lo = lows.sublist(start, end + 1).reduce(math.min);
+  return (hi + lo) / 2;
+}
+
+IchimokuData ichimokuSeries(List<double> highs, List<double> lows) {
+  final n = math.min(highs.length, lows.length);
+  final tenkan = List<double?>.filled(n, null);
+  final kijun = List<double?>.filled(n, null);
+  final rawA = List<double?>.filled(n, null);
+  final rawB = List<double?>.filled(n, null);
+  for (var i = 0; i < n; i++) {
+    tenkan[i] = _midpointRange(highs, lows, i, 9);
+    kijun[i] = _midpointRange(highs, lows, i, 26);
+    final t = tenkan[i], k = kijun[i];
+    if (t != null && k != null) rawA[i] = (t + k) / 2;
+    rawB[i] = _midpointRange(highs, lows, i, 52);
+  }
+  final spanA = List<double?>.filled(n, null);
+  final spanB = List<double?>.filled(n, null);
+  for (var i = 26; i < n; i++) {
+    spanA[i] = rawA[i - 26];
+    spanB[i] = rawB[i - 26];
+  }
+  return IchimokuData(tenkan, kijun, spanA, spanB);
+}
+
+List<double> atrSeries(List<double> highs, List<double> lows, List<double> closes,
+    [int period = 14]) {
+  final n = [highs.length, lows.length, closes.length].reduce(math.min);
+  if (n < period + 1) return [];
+  final tr = <double>[];
+  for (var i = 1; i < n; i++) {
+    tr.add(math.max(highs[i] - lows[i],
+        math.max((highs[i] - closes[i - 1]).abs(),
+                 (lows[i] - closes[i - 1]).abs())));
+  }
+  final out = <double>[];
+  var value = tr.take(period).reduce((a, b) => a + b) / period;
+  out.add(value);
+  for (var i = period; i < tr.length; i++) {
+    value = (value * (period - 1) + tr[i]) / period;
+    out.add(value);
+  }
+  return out;
+}
+
+// ---------- Independent buy / sell signal engine ----------
+
+class SignalFactor {
+  final String label;
+  final double score;
+  const SignalFactor(this.label, this.score);
+}
+
+class SignalScores {
+  final double buyScore, sellScore, buyConfirmation, sellConfirmation;
+  final List<SignalFactor> buyFactors, sellFactors;
+  final double ema10, ema21, emaBuyScore, emaSellScore, emaTrailingStop;
+  final bool emaCrossUp, emaCrossDown, emaTrailingExit;
+  final double stochRsiK, stochRsiD, stochBuyScore, stochExitScore;
+  final bool stochBuyCross, stochExitCross;
+  final double tenkan, kijun, ichimokuBuyScore, ichimokuSellScore;
+  final double cloudDistanceAtr;
+  final bool ichimokuCrossUp, ichimokuCrossDown, cloudTwistUp, cloudTwistDown, overextendedFromCloud;
+  final double bollingerBuyScore, bollingerSellScore;
+  final bool bollingerReentryBuy, bollingerReentrySell;
+  const SignalScores({
+    required this.buyScore, required this.sellScore,
+    required this.buyConfirmation, required this.sellConfirmation,
+    required this.buyFactors, required this.sellFactors,
+    required this.ema10, required this.ema21,
+    required this.emaBuyScore, required this.emaSellScore,
+    required this.emaTrailingStop, required this.emaTrailingExit,
+    required this.emaCrossUp, required this.emaCrossDown,
+    required this.stochRsiK, required this.stochRsiD,
+    required this.stochBuyScore, required this.stochExitScore,
+    required this.stochBuyCross, required this.stochExitCross,
+    required this.tenkan, required this.kijun,
+    required this.ichimokuBuyScore, required this.ichimokuSellScore,
+    required this.cloudDistanceAtr, required this.ichimokuCrossUp,
+    required this.ichimokuCrossDown, required this.cloudTwistUp,
+    required this.cloudTwistDown, required this.overextendedFromCloud,
+    required this.bollingerBuyScore, required this.bollingerSellScore,
+    required this.bollingerReentryBuy, required this.bollingerReentrySell,
+  });
+}
+
+double _bounded(double value, double maximum) =>
+    value.clamp(0.0, maximum).toDouble();
+
+double _factorTotal(List<SignalFactor> factors) =>
+    factors.fold<double>(0, (sum, factor) => sum + factor.score)
+        .clamp(0.0, 100.0).toDouble();
+
+SignalScores signalScores(List<double> prices, List<double> volumes, [List<double>? opens, List<double>? highs, List<double>? lows]) {
+  if (prices.length < 200 || volumes.length < 30) {
+    return const SignalScores(buyScore: 0, sellScore: 0,
+      buyConfirmation: 0, sellConfirmation: 0,
+      buyFactors: [], sellFactors: [],
+      ema10: 0, ema21: 0, emaBuyScore: 0, emaSellScore: 0,
+      emaTrailingStop: 0, emaTrailingExit: false,
+      emaCrossUp: false, emaCrossDown: false,
+      stochRsiK: 50, stochRsiD: 50, stochBuyScore: 0,
+      stochExitScore: 0, stochBuyCross: false, stochExitCross: false,
+      tenkan: 0, kijun: 0, ichimokuBuyScore: 0, ichimokuSellScore: 0,
+      cloudDistanceAtr: 0, ichimokuCrossUp: false, ichimokuCrossDown: false,
+      cloudTwistUp: false, cloudTwistDown: false, overextendedFromCloud: false,
+      bollingerBuyScore: 0, bollingerSellScore: 0,
+      bollingerReentryBuy: false, bollingerReentrySell: false);
+  }
+  final p = prices.last;
+  final s20 = sma(prices, 20), s50 = sma(prices, 50), s200 = sma(prices, 200);
+  final rr = rsi(prices, 14);
+  final year = prices.length > 365 ? prices.sublist(prices.length - 365) : prices;
   final high = year.reduce(math.max);
-  final dd = p / high - 1;
-  final m = macd(x);
-  final volT = volumeTrend(v);
-  final bbPos = bollingerPosition(x, 20);
+  final dd = high == 0 ? 0.0 : p / high - 1;
+  final macdNow = macd(prices);
+  final macdPrev = macd(prices.sublist(0, prices.length - 1));
+  final improving = macdNow.hist > macdPrev.hist;
+  final weakening = macdNow.hist < macdPrev.hist;
+  final vol = volumeTrend(volumes);
+  final bb = bollingerPosition(prices, 20);
+  final bands = bollingerBands(prices, 20, 2);
+  final hasBands = prices.length >= 21 &&
+      bands.upper[prices.length - 1] != null &&
+      bands.lower[prices.length - 1] != null &&
+      bands.upper[prices.length - 2] != null &&
+      bands.lower[prices.length - 2] != null;
+  final prevClose = prices.length > 1 ? prices[prices.length - 2] : p;
+  final prevUpper = hasBands ? bands.upper[prices.length - 2]! : p;
+  final prevLower = hasBands ? bands.lower[prices.length - 2]! : p;
+  final currentUpper = hasBands ? bands.upper.last! : p;
+  final currentLower = hasBands ? bands.lower.last! : p;
+  final currentOpen = opens != null && opens.length == prices.length ? opens.last : p;
+  final previousOutsideLower = hasBands && prevClose < prevLower;
+  final previousOutsideUpper = hasBands && prevClose > prevUpper;
+  final bollingerReentryBuy = previousOutsideLower && p > currentOpen &&
+      p >= currentLower && p <= currentUpper;
+  final bollingerReentrySell = previousOutsideUpper && p < currentOpen &&
+      p <= currentUpper && p >= currentLower;
+  final bollingerBuyScore = bollingerReentryBuy ? 25.0 : 0.0;
+  final bollingerSellScore = bollingerReentrySell ? 25.0 : 0.0;
 
-  double base = 50;
-  final trendComp = ( (-(p / s200 - 1) * 55).clamp(-22, 22) + (-(p / s50 - 1) * 18).clamp(-10, 10) ).toDouble();
-  final rsiComp = ((50 - rr) * .42).clamp(-15, 15).toDouble();
-  final ddComp = ((-dd - .15) * 22).clamp(-8, 10).toDouble();
-  // MACD: negative histogram (bearish momentum) pushes score down (buy side), positive pushes up
-  final macdComp = (-(m.hist / (p * 0.01)) * 6).clamp(-8.0, 8.0).toDouble();
-  // Volume trend: rising volume on the move amplifies whichever direction we're leaning
-  final volComp = ((volT - 1) * 10).clamp(-6.0, 6.0).toDouble();
-  // Bollinger: near lower band pulls score down (buy zone), near upper band pushes up
-  final bbComp = ((bbPos - 0.5) * 20).clamp(-10.0, 10.0).toDouble();
+  final rsis = rsiSeries(prices, 14);
+  final rsiUp = rsis.length > 1 && (rsis.last ?? 50) > (rsis[rsis.length - 2] ?? 50);
+  final rsiDown = rsis.length > 1 && (rsis.last ?? 50) < (rsis[rsis.length - 2] ?? 50);
+  final stoch = stochasticRsi(prices);
+  final hasStoch = stoch.k.length >= 2 && stoch.d.length >= 2;
+  final k = hasStoch ? stoch.k.last : 50.0;
+  final d = hasStoch ? stoch.d.last : 50.0;
+  final kUp = hasStoch && stoch.k.last > stoch.k[stoch.k.length - 2];
+  final stochPrevK = hasStoch ? stoch.k[stoch.k.length - 2] : 50.0;
+  final stochPrevD = hasStoch ? stoch.d[stoch.d.length - 2] : 50.0;
+  // Require a genuine K/D crossover while both lines remain in the extreme zone.
+  final stochBuyCross = hasStoch && stochPrevK <= stochPrevD &&
+      k > d && stochPrevK < 20 && stochPrevD < 20 && k < 20 && d < 20;
+  final stochExitCross = hasStoch && stochPrevK >= stochPrevD &&
+      k < d && stochPrevK > 80 && stochPrevD > 80 && k > 80 && d > 80;
+  final stochBuyScore = stochBuyCross ? 30.0 : 0.0;
+  final stochExitScore = stochExitCross ? 30.0 : 0.0;
+  // Ichimoku uses true candle highs/lows; close-only fallbacks keep the
+  // public signalScores helper backward-compatible for older tests/callers.
+  final hi = highs != null && highs.length == prices.length ? highs : prices;
+  final lo = lows != null && lows.length == prices.length ? lows : prices;
+  final ichi = ichimokuSeries(hi, lo);
+  final hasIchi = ichi.tenkan.length >= 2 &&
+      ichi.tenkan.last != null && ichi.kijun.last != null &&
+      ichi.tenkan[ichi.tenkan.length - 2] != null &&
+      ichi.kijun[ichi.kijun.length - 2] != null;
+  final tenkan = hasIchi ? ichi.tenkan.last! : 0.0;
+  final kijun = hasIchi ? ichi.kijun.last! : 0.0;
+  final ichimokuCrossUp = hasIchi &&
+      ichi.tenkan[ichi.tenkan.length - 2]! <= ichi.kijun[ichi.kijun.length - 2]! &&
+      tenkan > kijun;
+  final ichimokuCrossDown = hasIchi &&
+      ichi.tenkan[ichi.tenkan.length - 2]! >= ichi.kijun[ichi.kijun.length - 2]! &&
+      tenkan < kijun;
+  final atrs = atrSeries(hi, lo, prices);
+  final atr = atrs.isEmpty ? 0.0 : atrs.last;
+  final cloudA = ichi.spanA.isEmpty ? null : ichi.spanA.last;
+  final cloudB = ichi.spanB.isEmpty ? null : ichi.spanB.last;
+  final prevCloudA = ichi.spanA.length < 2 ? null : ichi.spanA[ichi.spanA.length - 2];
+  final prevCloudB = ichi.spanB.length < 2 ? null : ichi.spanB[ichi.spanB.length - 2];
+  final cloudReady = cloudA != null && cloudB != null;
+  final cloudTop = cloudReady ? math.max(cloudA, cloudB) : 0.0;
+  final cloudBottom = cloudReady ? math.min(cloudA, cloudB) : 0.0;
+  final cloudGap = !cloudReady ? 0.0 : p > cloudTop
+      ? p - cloudTop : p < cloudBottom ? cloudBottom - p : 0.0;
+  final cloudDistanceAtr = atr > 0 ? cloudGap / atr : 0.0;
+  // Beyond 1.5 ATR from the nearest cloud edge is treated as extended.
+  final overextendedFromCloud = cloudReady && atr > 0 && cloudDistanceAtr > 1.5;
+  final cloudTwistUp = cloudReady && prevCloudA != null && prevCloudB != null &&
+      prevCloudA <= prevCloudB && cloudA > cloudB;
+  final cloudTwistDown = cloudReady && prevCloudA != null && prevCloudB != null &&
+      prevCloudA >= prevCloudB && cloudA < cloudB;
+  final ichimokuBuyScore = ichimokuCrossUp && !overextendedFromCloud ? 25.0 : 0.0;
+  final ichimokuSellScore = ichimokuCrossDown && !overextendedFromCloud ? 25.0 : 0.0;
+  final ema10Series = emaSeries(prices, 10);
+  final ema21Series = emaSeries(prices, 21);
+  final ema10 = ema10Series.last, ema21 = ema21Series.last;
+  final emaBull = ema10 > ema21;
+  final emaBear = ema21 > ema10;
+  final emaCrossUp = ema10Series.length > 1 &&
+      ema10Series[ema10Series.length - 2] <= ema21Series[ema21Series.length - 2] &&
+      emaBull;
+  final emaCrossDown = ema10Series.length > 1 &&
+      ema10Series[ema10Series.length - 2] >= ema21Series[ema21Series.length - 2] &&
+      emaBear;
+  final emaSpreadPct = ema21 == 0 ? 0.0 : (ema10 / ema21 - 1) * 100;
+  final emaBuyScore = _bounded(emaSpreadPct / .75 * 100, 100);
+  final emaSellScore = _bounded(-emaSpreadPct / .75 * 100, 100);
+  // Close-based 3.5% trailing exit from the highest close since the latest
+  // bullish EMA cross. This is independent of the mean-reversion setup scores.
+  var lastCrossUpIndex = -1;
+  for (var i = 1; i < ema10Series.length; i++) {
+    if (ema10Series[i - 1] <= ema21Series[i - 1] &&
+        ema10Series[i] > ema21Series[i]) {
+      lastCrossUpIndex = i;
+    }
+  }
+  var emaTrailingStop = 0.0;
+  var emaTrailingExit = false;
+  final entryIndex = lastCrossUpIndex + 1;
+  if (lastCrossUpIndex >= 0 && entryIndex < prices.length && emaBull) {
+    var peakSinceEntry = prices.sublist(entryIndex).reduce(math.max);
+    if (opens != null && opens.length > entryIndex) {
+      peakSinceEntry = math.max(peakSinceEntry, opens[entryIndex]);
+    }
+    emaTrailingStop = peakSinceEntry * .965;
+    emaTrailingExit = prices.last <= emaTrailingStop;
+  }
 
-  double s = base + trendComp + rsiComp + ddComp + macdComp + volComp + bbComp;
-  s = s.clamp(0, 100).toDouble();
-  return ScoreBreakdown(s, trendComp, rsiComp, ddComp, macdComp, volComp, bbComp);
+  // Independent setup scores. Neither is calculated as 100 minus the other.
+  final buy = <SignalFactor>[
+    SignalFactor('Oversold RSI', _bounded((42 - rr) * 1.25, 25)),
+    SignalFactor('Drawdown from 1Y high', _bounded((-dd - .15) * 45, 20)),
+    SignalFactor('Lower Bollinger position', _bounded((.40 - bb) * 50, 15)),
+    SignalFactor('Below 50D / 200D trend',
+      _bounded((1 - p / s50) * 18 + (1 - p / s200) * 17, 15)),
+    SignalFactor('MACD recovery', improving
+      ? _bounded((macdNow.hist - macdPrev.hist) / (p * .01) * 8, 15) : 0),
+    SignalFactor('Volume with improving momentum',
+      improving && vol > 1 ? _bounded((vol - 1) * 10, 10) : 0),
+  ];
+  final sell = <SignalFactor>[
+    SignalFactor('Overbought RSI', _bounded((rr - 58) * 1.2, 25)),
+    SignalFactor('Near 1Y high', _bounded((dd + .30) * 75, 20)),
+    SignalFactor('Upper Bollinger position', _bounded((bb - .60) * 50, 15)),
+    SignalFactor('Above 50D / 200D trend',
+      _bounded((p / s50 - 1) * 18 + (p / s200 - 1) * 17, 15)),
+    SignalFactor('MACD deterioration', weakening
+      ? _bounded((macdPrev.hist - macdNow.hist) / (p * .01) * 8, 15) : 0),
+    SignalFactor('Volume with weakening momentum',
+      weakening && vol > 1 ? _bounded((vol - 1) * 10, 10) : 0),
+  ];
+
+  // Confirmation is independent of setup strength and measures directional
+  // follow-through from MACD, RSI, price vs SMA20, Stoch RSI and volume.
+  double buyConfirm = 0, sellConfirm = 0;
+  if (improving) buyConfirm += 30;
+  if (weakening) sellConfirm += 30;
+  if (rsiUp) buyConfirm += 25;
+  if (rsiDown) sellConfirm += 25;
+  if (p > s20) buyConfirm += 20;
+  if (p < s20) sellConfirm += 20;
+  if (hasStoch && k > d && kUp) {
+    buyConfirm += 15;
+  } else if (hasStoch && k < d && !kUp) {
+    sellConfirm += 15;
+  }
+  if (vol > 1) {
+    if (improving) buyConfirm += 10;
+    if (weakening) sellConfirm += 10;
+  }
+  return SignalScores(
+    buyScore: _factorTotal(buy), sellScore: _factorTotal(sell),
+    buyConfirmation: buyConfirm.clamp(0, 100).toDouble(),
+    sellConfirmation: sellConfirm.clamp(0, 100).toDouble(),
+    buyFactors: buy, sellFactors: sell,
+    ema10: ema10, ema21: ema21,
+    emaBuyScore: emaBuyScore, emaSellScore: emaSellScore,
+    emaTrailingStop: emaTrailingStop, emaTrailingExit: emaTrailingExit,
+    emaCrossUp: emaCrossUp, emaCrossDown: emaCrossDown,
+    stochRsiK: k, stochRsiD: d, stochBuyScore: stochBuyScore,
+    stochExitScore: stochExitScore, stochBuyCross: stochBuyCross,
+    stochExitCross: stochExitCross,
+    tenkan: tenkan, kijun: kijun,
+    ichimokuBuyScore: ichimokuBuyScore, ichimokuSellScore: ichimokuSellScore,
+    cloudDistanceAtr: cloudDistanceAtr, ichimokuCrossUp: ichimokuCrossUp,
+    ichimokuCrossDown: ichimokuCrossDown, cloudTwistUp: cloudTwistUp,
+    cloudTwistDown: cloudTwistDown, overextendedFromCloud: overextendedFromCloud,
+    bollingerBuyScore: bollingerBuyScore, bollingerSellScore: bollingerSellScore,
+    bollingerReentryBuy: bollingerReentryBuy, bollingerReentrySell: bollingerReentrySell);
 }
 
-String state(int s) {
-  if (s <= 20) return 'DEEP BOTTOM WATCH';
-  if (s <= 35) return 'ACCUMULATION';
-  if (s <= 55) return 'NEUTRAL';
-  if (s <= 70) return 'DISTRIBUTION WATCH';
-  if (s <= 85) return 'HIGH TOP RISK';
-  return 'EXTREME TOP RISK';
+String setupLabel(double score) {
+  if (score >= 70) return 'STRONG SETUP';
+  if (score >= 45) return 'DEVELOPING SETUP';
+  if (score >= 25) return 'EARLY WATCH';
+  return 'NO CLEAR SETUP';
 }
 
-String action(int s) {
-  if (s <= 25) return 'Strong buy zone forming; consider staged entries.';
-  if (s <= 35) return 'Watch for staged buying and confirmation.';
-  if (s >= 85) return 'Extreme risk; consider staged profit-taking now.';
-  if (s >= 78) return 'Risk is elevated; consider staged profit-taking.';
-  return 'Wait for stronger confirmation.';
+String confirmationLabel(double score) {
+  if (score >= 70) return 'STRONG CONFIRMATION';
+  if (score >= 45) return 'DEVELOPING';
+  return 'NOT CONFIRMED';
+}
+
+String signalAction(double setup, double confirmation, bool isBuy) {
+  if (setup >= 70 && confirmation >= 70) {
+    return isBuy ? 'Setup and upward momentum confirmation are aligned.'
+      : 'Top-risk setup and downward confirmation are aligned.';
+  }
+  if (setup >= 70) return 'Strong setup, but reversal confirmation is missing.';
+  if (setup >= 45 && confirmation >= 45) return 'Developing setup. Wait for stronger evidence.';
+  return 'No actionable signal. Keep monitoring.';
 }
 
 // ---------- API ----------
@@ -232,7 +571,11 @@ class Api {
       throw Exception('Stoch RSI data error: HTTP ${response.statusCode}');
     }
     final candles = jsonDecode(response.body) as List;
-    return candles.map((c) {
+    final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+    // Include the in-progress candle as the final point for live Stoch RSI.
+    // It is refreshed in place on every poll, not accumulated as duplicates.
+    final currentAndClosed = candles.where((c) => (c[0] as num).toInt() <= nowMs).toList();
+    return currentAndClosed.map((c) {
       final value = c[4];
       return value is num ? value.toDouble() : double.parse(value.toString());
     }).toList();
@@ -277,9 +620,20 @@ class Api {
     }
 
     final ticker = jsonDecode(results[0].body) as Map<String, dynamic>;
-    final candles = jsonDecode(results[1].body) as List;
+    final rawCandles = jsonDecode(results[1].body) as List;
+    final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+    // Completed history stays intact; Market.analysis* appends the current
+    // forming OHLCV candle for live indicator and signal calculations.
+    final candles = rawCandles
+        .where((c) => (c[6] as num).toInt() < nowMs)
+        .toList();
+    // Keep the currently-forming daily candle separately for display only.
+    // Binance kline fields: open time, open, high, low, close, volume, close time.
+    final liveIndex = rawCandles.lastIndexWhere((c) =>
+        (c[0] as num).toInt() <= nowMs && (c[6] as num).toInt() >= nowMs);
+    final liveCandle = liveIndex >= 0 ? rawCandles[liveIndex] : null;
     if (candles.isEmpty) {
-      throw Exception('Binance returned no daily candle data.');
+      throw Exception('Binance returned no completed daily candles.');
     }
 
     double parseNumber(dynamic value) {
@@ -301,6 +655,15 @@ class Api {
       volumes,
       highs,
       lows,
+      DateTime.fromMillisecondsSinceEpoch(
+          (candles.last[6] as num).toInt(), isUtc: true),
+      liveOpen: liveCandle == null ? null : parseNumber(liveCandle[1]),
+      liveHigh: liveCandle == null ? null : parseNumber(liveCandle[2]),
+      liveLow: liveCandle == null ? null : parseNumber(liveCandle[3]),
+      liveClose: liveCandle == null ? null : parseNumber(liveCandle[4]),
+      liveVolume: liveCandle == null ? null : parseNumber(liveCandle[5]),
+      liveCandleOpenUtc: liveCandle == null ? null :
+          DateTime.fromMillisecondsSinceEpoch((liveCandle[0] as num).toInt(), isUtc: true),
     );
   }
 }
@@ -317,24 +680,16 @@ class DivergenceSignal {
       this.firstIndex, this.secondIndex, this.bearish);
 }
 
-List<double?> rsiAligned(List<double> prices, [int period = 4]) {
-  final out = List<double?>.filled(prices.length, null);
-  for (int i = period; i < prices.length; i++) {
-    double gains = 0, losses = 0;
-    for (int j = i - period + 1; j <= i; j++) {
-      final delta = prices[j] - prices[j - 1];
-      if (delta > 0) { gains += delta; } else { losses -= delta; }
-    }
-    final gain = gains / period, loss = losses / period;
-    out[i] = loss == 0 ? 100 : 100 - 100 / (1 + gain / loss);
-  }
-  return out;
-}
+List<double?> rsiAligned(List<double> prices, [int period = 4]) =>
+    rsiSeries(prices, period);
 
 List<double?> cciAligned(Market market) {
+  final prices = market.analysisPrices;
+  final highs = market.analysisHighs;
+  final lows = market.analysisLows;
   final typical = <double>[
-    for (int i = 0; i < market.prices.length; i++)
-      (market.highs[i] + market.lows[i] + market.prices[i]) / 3,
+    for (int i = 0; i < prices.length; i++)
+      (highs[i] + lows[i] + prices[i]) / 3,
   ];
   final raw = cciSeries(typical, 20);
   final out = List<double?>.filled(typical.length, null);
@@ -359,6 +714,7 @@ List<double?> stochKAligned(List<double> prices) {
 List<int> _pricePivots(List<double> values, bool highs) {
   const radius = 2;
   final out = <int>[];
+  // Confirmed historical pivots require candles on both sides.
   for (int i = radius; i < values.length - radius; i++) {
     bool pivot = true;
     for (int j = i - radius; j <= i + radius; j++) {
@@ -370,17 +726,33 @@ List<int> _pricePivots(List<double> values, bool highs) {
     }
     if (pivot) out.add(i);
   }
+  // Treat the current live candle as a provisional pivot candidate using
+  // the two candles immediately before it. This can change until candle close.
+  final live = values.length - 1;
+  if (live >= radius) {
+    bool provisional = true;
+    for (int j = live - radius; j < live; j++) {
+      if (highs ? values[live] <= values[j] : values[live] >= values[j]) {
+        provisional = false;
+        break;
+      }
+    }
+    if (provisional) out.add(live);
+  }
   return out;
 }
 
 int? _nearestOscillatorPivot(List<double?> values, int around, bool highs) {
   int? best;
   double? bestDistance;
-  for (int i = math.max(2, around - 3).toInt(); i <= math.min(values.length - 3, around + 3).toInt(); i++) {
+  for (int i = math.max(2, around - 3).toInt(); i <= math.min(values.length - 1, around + 3).toInt(); i++) {
     final v = values[i];
     if (v == null) continue;
     bool pivot = true;
-    for (int j = i - 2; j <= i + 2; j++) {
+    final isLive = i == values.length - 1;
+    final left = math.max(0, i - 2).toInt();
+    final right = isLive ? i : math.min(values.length - 1, i + 2).toInt();
+    for (int j = left; j <= right; j++) {
       if (j == i) continue;
       final other = values[j];
       if (other == null || (highs ? v <= other : v >= other)) {
@@ -433,7 +805,7 @@ DivergenceSignal? _detectOne(String name, List<double> prices,
 }
 
 List<DivergenceSignal> dailyDivergences(Market market) {
-  final prices = market.prices;
+  final prices = market.analysisPrices;
   final signals = <DivergenceSignal>[];
   final indicators = <String, List<double?>>{
     'RSI (4)': rsiAligned(prices, 4),
@@ -447,6 +819,77 @@ List<DivergenceSignal> dailyDivergences(Market market) {
     if (bullish != null) signals.add(bullish);
   }
   return signals;
+}
+
+ 
+// ---------- Unified strategy decision layer ----------
+// Strategy families are weighted once to reduce double-counting correlated
+// oscillators. Scores are heuristic confluence indices, never probabilities.
+class UnifiedSignal {
+  final double buyScore, sellScore;
+  final String action, explanation;
+  const UnifiedSignal(this.buyScore, this.sellScore, this.action, this.explanation);
+}
+
+UnifiedSignal unifiedSignal(
+  SignalScores s,
+  List<DivergenceSignal> divergences,
+  List<double?> cciValues,
+  List<double> prices,
+) {
+  final rsi4Values = rsiSeries(prices, 4);
+  final rsi4Now = rsi4Values.isNotEmpty ? rsi4Values.last : null;
+  final rsi4Prev = rsi4Values.length > 1 ? rsi4Values[rsi4Values.length - 2] : null;
+  final rsi4Buy = rsi4Now != null && rsi4Prev != null && rsi4Now <= 30 && rsi4Now > rsi4Prev;
+  final rsi4Sell = rsi4Now != null && rsi4Prev != null && rsi4Now >= 70 && rsi4Now < rsi4Prev;
+  final cciNow = cciValues.isNotEmpty ? cciValues.last : null;
+  final cciPrev = cciValues.length > 1 ? cciValues[cciValues.length - 2] : null;
+  final cciBuy = cciNow != null && cciPrev != null && cciNow <= -100 && cciNow > cciPrev;
+  final cciSell = cciNow != null && cciPrev != null && cciNow >= 100 && cciNow < cciPrev;
+  final bullishDivergences = divergences.where((d) => !d.bearish).toList();
+  final bearishDivergences = divergences.where((d) => d.bearish).toList();
+  double divergenceStrength(List<DivergenceSignal> items) {
+    if (items.isEmpty) return 0;
+    final regular = items.where((d) => d.code.startsWith('RD')).length;
+    final hidden = items.length - regular;
+    return (regular * 55.0 + hidden * 30.0).clamp(0.0, 100.0).toDouble();
+  }
+  final buy = (s.buyScore * .22 + s.buyConfirmation * .12 +
+    s.emaBuyScore * .14 + (s.stochBuyScore / 30 * 100) * .09 +
+    (s.ichimokuBuyScore / 25 * 100) * .09 +
+    (s.bollingerBuyScore / 25 * 100) * .07 +
+    (cciBuy ? 100.0 : 0.0) * .07 + (rsi4Buy ? 100.0 : 0.0) * .10 +
+    divergenceStrength(bullishDivergences) * .10).clamp(0.0, 100.0).toDouble();
+  final sell = (s.sellScore * .22 + s.sellConfirmation * .12 +
+    s.emaSellScore * .14 + (s.stochExitScore / 30 * 100) * .09 +
+    (s.ichimokuSellScore / 25 * 100) * .09 +
+    (s.bollingerSellScore / 25 * 100) * .07 +
+    (cciSell ? 100.0 : 0.0) * .07 + (rsi4Sell ? 100.0 : 0.0) * .10 +
+    divergenceStrength(bearishDivergences) * .10).clamp(0.0, 100.0).toDouble();
+  final gap = (buy - sell).abs();
+  final action = math.max(buy, sell) < 40 ? 'NO SIGNAL'
+      : math.max(buy, sell) < 60 ? 'WATCH'
+      : gap < 12 ? 'CONFLICT — WAIT'
+      : buy > sell ? 'BUY BIAS' : 'SELL / RISK BIAS';
+  final reasons = <String>[
+    if (cciBuy) 'CCI bullish recovery',
+    if (cciSell) 'CCI bearish rollover',
+    if (rsi4Buy) 'RSI(4) oversold recovery',
+    if (rsi4Sell) 'RSI(4) overbought rollover',
+    if (bullishDivergences.isNotEmpty) 'bullish divergence (${bullishDivergences.length})',
+    if (bearishDivergences.isNotEmpty) 'bearish divergence (${bearishDivergences.length})',
+    if (s.emaCrossUp) 'fresh EMA bullish cross',
+    if (s.emaCrossDown) 'fresh EMA bearish cross',
+    if (s.emaTrailingExit) 'EMA trailing exit',
+    if (s.stochBuyCross) 'Stoch RSI oversold cross',
+    if (s.stochExitCross) 'Stoch RSI overbought cross',
+    if (s.ichimokuCrossUp) 'Ichimoku bullish cross',
+    if (s.ichimokuCrossDown) 'Ichimoku bearish cross',
+    if (s.bollingerReentryBuy) 'Bollinger lower-band re-entry',
+    if (s.bollingerReentrySell) 'Bollinger upper-band re-entry',
+  ];
+  return UnifiedSignal(buy, sell, action,
+      reasons.isEmpty ? 'No fresh secondary trigger; setup and trend scores remain active.' : reasons.join(' • '));
 }
 
 
@@ -474,13 +917,15 @@ class _HomeState extends State<Home> {
   String? elliottError;
   String selectedInterval = '1d';
   bool stochLoading = false;
+  Timer? _liveRefreshTimer;
+  bool _liveRefreshing = false;
   final TransformationController _priceChartTransform = TransformationController();
   final TransformationController _elliottChartTransform = TransformationController();
 
   void _zoomChart(TransformationController controller, double factor) {
     final current = controller.value.getMaxScaleOnAxis();
     final next = (current * factor).clamp(1.0, 5.0).toDouble();
-    controller.value = Matrix4.identity()..scale(next);
+    controller.value = Matrix4.identity()..scaleByDouble(next, next, 1, 1);
   }
 
   void _resetChartZoom(TransformationController controller) {
@@ -489,6 +934,7 @@ class _HomeState extends State<Home> {
 
   @override
   void dispose() {
+    _liveRefreshTimer?.cancel();
     _priceChartTransform.dispose();
     _elliottChartTransform.dispose();
     super.dispose();
@@ -498,6 +944,32 @@ class _HomeState extends State<Home> {
   void initState() {
     super.initState();
     refresh();
+    // Refresh ticker, live OHLCV and selected-timeframe indicator inputs.
+    // The forming candle replaces its previous value on each poll.
+    _liveRefreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      _refreshLiveMarket();
+    });
+  }
+
+  Future<void> _refreshLiveMarket() async {
+    if (_liveRefreshing || !mounted) return;
+    _liveRefreshing = true;
+    try {
+      final interval = selectedInterval;
+      final results = await Future.wait([api.load(), api.loadCloses(interval)]);
+      final latest = results[0] as Market;
+      final latestStochPrices = results[1] as List<double>;
+      if (mounted) {
+        setState(() {
+          m = latest;
+          if (selectedInterval == interval) stochPrices = latestStochPrices;
+        });
+      }
+    } catch (_) {
+      // Keep the last valid chart and live candle visible during brief outages.
+    } finally {
+      _liveRefreshing = false;
+    }
   }
 
   Future<void> refresh() async {
@@ -559,8 +1031,11 @@ class _HomeState extends State<Home> {
 
   Widget chart(Market market, {bool isElliott = false}) {
     final transform = isElliott ? _elliottChartTransform : _priceChartTransform;
-    // Display the latest 60 DAILY OHLC candles; pinch to zoom and drag to inspect.
-    final n = math.min(60, market.prices.length).toInt();
+    // Show up to 59 completed daily candles plus the current forming candle,
+    // keeping the visible chart at 60 candles without dropping any history.
+    final hasLiveCandle = market.liveOpen != null && market.liveHigh != null &&
+        market.liveLow != null && market.liveClose != null;
+    final n = math.min(hasLiveCandle ? 59 : 60, market.prices.length).toInt();
     final offset = market.prices.length - n;
     final candles = <CandlestickSpot>[
       for (int i = offset; i < market.prices.length; i++)
@@ -572,12 +1047,27 @@ class _HomeState extends State<Home> {
           close: market.prices[i],
         ),
     ];
+    if (hasLiveCandle) {
+      candles.add(CandlestickSpot(
+        x: candles.length.toDouble(),
+        open: market.liveOpen!,
+        high: market.liveHigh!,
+        low: market.liveLow!,
+        close: market.liveClose!,
+      ));
+    }
     final lo = candles.map((c) => c.low).reduce(math.min);
     final hi = candles.map((c) => c.high).reduce(math.max);
     final span = math.max(1.0, hi - lo).toDouble();
     return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('BTC PRICE — LAST 60 DAYS • DAILY CANDLES',
+      const Text('BTC PRICE — LAST 60 DAYS • DAILY + LIVE CANDLE',
           style: TextStyle(letterSpacing: 1.2, fontSize: 12)),
+      const SizedBox(height: 4),
+      Text('Latest completed candle: ${market.lastCandleCloseUtc.toIso8601String().substring(0, 10)} UTC',
+          style: const TextStyle(color: Colors.white54, fontSize: 10)),
+      if (hasLiveCandle && market.liveCandleOpenUtc != null)
+        Text('LIVE daily candle: ${market.liveCandleOpenUtc!.toIso8601String().substring(0, 10)} UTC • updates every 30 seconds',
+            style: const TextStyle(color: Color(0xfff2a900), fontSize: 10, fontWeight: FontWeight.w600)),
       const SizedBox(height: 8),
       Row(mainAxisAlignment: MainAxisAlignment.end, children: [
         IconButton(
@@ -671,8 +1161,8 @@ class _HomeState extends State<Home> {
   }
 
   Widget rsiPanel() {
-    if (m == null || m!.prices.length < 5) return const SizedBox.shrink();
-    final values = rsiAligned(m!.prices, 4);
+    if (m == null || m!.analysisPrices.length < 5) return const SizedBox.shrink();
+    final values = rsiAligned(m!.analysisPrices, 4);
     final start = math.max(0, values.length - 60).toInt();
     final visible = values.sublist(start);
     final spots = <FlSpot>[
@@ -713,7 +1203,7 @@ class _HomeState extends State<Home> {
         ],
       ))),
       const SizedBox(height: 6),
-      const Text('RSI(4) line • 30 oversold • 70 overbought • Latest 60 daily candles',
+      const Text('RSI(4) line • 30 oversold • 70 overbought • Includes current live daily candle',
           style: TextStyle(color: Colors.white54, fontSize: 10)),
     ]));
   }
@@ -744,7 +1234,7 @@ class _HomeState extends State<Home> {
     final d = hasData ? data.d.last : 0.0;
     return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        const Text('STOCH RSI (14, 14, 3, 3) — 60 DAYS',
+        const Text('STOCH RSI (14, 14, 3, 3) — LAST 60 BARS',
             style: TextStyle(letterSpacing: 1.1, fontSize: 12, fontWeight: FontWeight.bold)),
         DropdownButton<String>(
           value: selectedInterval,
@@ -804,20 +1294,23 @@ class _HomeState extends State<Home> {
         Text('100', style: TextStyle(color: Colors.white38, fontSize: 10)),
       ]),
       const SizedBox(height: 5),
-      const Text('K = cyan  •  D = orange  •  Levels: 20 / 80',
+      const Text('K = cyan  •  D = orange  •  Levels: 20 / 80 • Live selected-timeframe candle included',
           style: TextStyle(color: Colors.white54, fontSize: 10)),
     ]));
   }
 
 
   Widget cciPanel() {
+    final livePrices = m?.analysisPrices ?? <double>[];
+    final liveHighs = m?.analysisHighs ?? <double>[];
+    final liveLows = m?.analysisLows ?? <double>[];
     final typical = m == null ? <double>[] : [
-      for (int i = 0; i < m!.prices.length; i++)
-        (m!.highs[i] + m!.lows[i] + m!.prices[i]) / 3,
+      for (int i = 0; i < livePrices.length; i++)
+        (liveHighs[i] + liveLows[i] + livePrices[i]) / 3,
     ];
     final values = cciSeries(typical);
     if (values.isEmpty) {
-      return card(const Text('CCI (20)\\nWaiting for daily data...'));
+      return card(const Text('CCI (20)\nWaiting for daily data...'));
     }
     final current = values.last;
     final visible = values.length > 60
@@ -862,7 +1355,7 @@ class _HomeState extends State<Home> {
       const Text('+100 Overbought  •  0 Neutral  •  -100 Oversold',
           style: TextStyle(color: Colors.white54, fontSize: 10)),
       const SizedBox(height: 4),
-      const Text('CCI uses the standard typical price (high + low + close) with a 20-day period.',
+      const Text('CCI uses typical price (high + low + close), 20 periods, including the live candle.',
           style: TextStyle(color: Colors.white38, fontSize: 10)),
     ]));
   }
@@ -891,7 +1384,7 @@ class _HomeState extends State<Home> {
         }),
       ],
       const SizedBox(height: 6),
-      const Text('Only the latest two daily highs and latest two daily lows are compared for divergence.',
+      const Text('Divergence checks include the live candle as a provisional swing candidate; signals may change before the daily close.',
           style: TextStyle(color: Colors.white38, fontSize: 10)),
     ]));
   }
@@ -911,14 +1404,47 @@ class _HomeState extends State<Home> {
     );
   }
 
+  Widget signalCard(String title, double score, double confirmation, bool isBuy) {
+    final color = isBuy ? Colors.greenAccent : Colors.redAccent;
+    return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Text(title, style: const TextStyle(letterSpacing: 1.2, fontSize: 12)),
+        Text('${score.toStringAsFixed(0)}/100',
+          style: TextStyle(fontSize: 27, fontWeight: FontWeight.w900, color: color)),
+      ]),
+      const SizedBox(height: 10),
+      LinearProgressIndicator(value: (score / 100).clamp(0.0, 1.0).toDouble(), minHeight: 10,
+        valueColor: AlwaysStoppedAnimation<Color>(color)),
+      const SizedBox(height: 10),
+      Text(setupLabel(score), style: TextStyle(fontWeight: FontWeight.w900, color: color)),
+      const SizedBox(height: 6),
+      Text('Confirmation: ${confirmation.toStringAsFixed(0)}/100 — ${confirmationLabel(confirmation)}',
+        style: const TextStyle(color: Colors.white70, fontSize: 12)),
+      const SizedBox(height: 6),
+      Text(signalAction(score, confirmation, isBuy),
+        style: const TextStyle(color: Colors.white70)),
+    ]));
+  }
+
+  Widget factorScoreRow(SignalFactor factor) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+      Expanded(child: Text(factor.label, style: const TextStyle(color: Colors.white70))),
+      Text(factor.score.toStringAsFixed(1),
+        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+    ]),
+  );
+
   @override
   Widget build(BuildContext context) {
-    final breakdown = m == null ? null : radarScore(m!.prices, m!.volumes);
-    final s = breakdown == null ? 50 : breakdown.score.round();
-    final c = scoreColor(s);
+    final signals = m == null ? null
+      : signalScores(m!.analysisPrices, m!.analysisVolumes, m!.analysisOpens, m!.analysisHighs, m!.analysisLows);
+    final divergences = m == null ? <DivergenceSignal>[] : dailyDivergences(m!);
+    final unified = signals == null || m == null ? null
+        : unifiedSignal(signals, divergences, cciAligned(m!), m!.analysisPrices);
     return Scaffold(
       appBar: AppBar(
-          title: const Text('BTC Radar 5.9 by Ali Saghafi', style: TextStyle(fontWeight: FontWeight.w900)),
+          title: const Text('BTC Radar 6.1 by Ali Saghafi', style: TextStyle(fontWeight: FontWeight.w900)),
           actions: [IconButton(onPressed: loading ? null : refresh, icon: const Icon(Icons.refresh))]),
       body: RefreshIndicator(
           onRefresh: refresh,
@@ -942,56 +1468,93 @@ class _HomeState extends State<Home> {
                         fontWeight: FontWeight.bold))
               ])),
               const SizedBox(height: 12),
-              card(Column(children: [
-                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  const Text('RADAR SCORE', style: TextStyle(letterSpacing: 2)),
-                  Text('$s/100', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: c))
-                ]),
+              if (unified != null) ...[
+                card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('UNIFIED STRATEGY SIGNAL', style: TextStyle(letterSpacing: 1.5, fontSize: 12)),
+                  const SizedBox(height: 8),
+                  Text(unified.action, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900,
+                    color: unified.action.startsWith('BUY') ? Colors.greenAccent :
+                      unified.action.startsWith('SELL') ? Colors.redAccent : Colors.orangeAccent)),
+                  const SizedBox(height: 10),
+                  Text('BUY confluence: ${unified.buyScore.toStringAsFixed(0)}/100',
+                    style: const TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold)),
+                  Text('SELL / risk confluence: ${unified.sellScore.toStringAsFixed(0)}/100',
+                    style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  Text(unified.explanation, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                  const SizedBox(height: 6),
+                  const Text('Weighted confluence index, not a probability. Live-candle values are provisional until daily close.',
+                    style: TextStyle(color: Colors.white38, fontSize: 10)),
+                ])),
                 const SizedBox(height: 12),
-                LinearProgressIndicator(value: s / 100, minHeight: 13, valueColor: AlwaysStoppedAnimation<Color>(c)),
-                const SizedBox(height: 14),
-                Text(state(s), style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: c)),
-                const SizedBox(height: 6),
-                Text(action(s), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70))
-              ])),
-              const SizedBox(height: 12),
-              Row(children: [
-                Expanded(child: metric('Bottom bias', '${100 - s}%', Icons.south_rounded)),
-                const SizedBox(width: 10),
-                Expanded(child: metric('Top risk', '$s%', Icons.north_rounded))
-              ]),
-              const SizedBox(height: 12),
-              card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('TECHNICAL FACTORS', style: TextStyle(letterSpacing: 1.5, fontSize: 12)),
-                const SizedBox(height: 10),
-                Text('50D SMA: ${usd(sma(m!.prices, 50))}'),
-                Text('200D SMA: ${usd(sma(m!.prices, 200))}'),
-                Text('RSI(14): ${rsi(m!.prices, 14).toStringAsFixed(1)}'),
-                Text('MACD histogram: ${macd(m!.prices).hist.toStringAsFixed(2)}'),
-                Text('Volume trend (7d/30d): ${volumeTrend(m!.volumes).toStringAsFixed(2)}x'),
-                Text('Bollinger position: ${(bollingerPosition(m!.prices, 20) * 100).toStringAsFixed(0)}%'),
-              ])),
-              if (breakdown != null) ...[
+              ],
+              if (signals != null && signals.buyFactors.isNotEmpty) ...[
+                signalCard('BUY SETUP', signals.buyScore, signals.buyConfirmation, true),
+                const SizedBox(height: 12),
+                signalCard('SELL / TOP-RISK SETUP', signals.sellScore, signals.sellConfirmation, false),
                 const SizedBox(height: 12),
                 card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('SCORE BREAKDOWN', style: TextStyle(letterSpacing: 1.5, fontSize: 12)),
+                  const Text('MARKET CONFIRMATION', style: TextStyle(letterSpacing: 1.3, fontSize: 12)),
                   const SizedBox(height: 8),
-                  const Text('Positive pushes toward sell risk, negative toward buy zone.',
-                      style: TextStyle(color: Colors.white54, fontSize: 11)),
-                  const SizedBox(height: 10),
-                  factorRow('Trend (50/200 SMA)', breakdown.trendComponent),
-                  factorRow('RSI(14)', breakdown.rsiComponent),
-                  factorRow('Drawdown from 1y high', breakdown.drawdownComponent),
-                  factorRow('MACD momentum', breakdown.macdComponent),
-                  factorRow('Volume trend', breakdown.volumeComponent),
-                  factorRow('Bollinger position', breakdown.bollingerComponent),
+                  Text('Buy confirmation: ${signals.buyConfirmation.toStringAsFixed(0)}/100'),
+                  Text('Sell confirmation: ${signals.sellConfirmation.toStringAsFixed(0)}/100'),
+                  const SizedBox(height: 6),
+                  const Text('Setup strength and confirmation are separate. A strong setup without confirmation is a watch, not an entry signal.',
+                    style: TextStyle(color: Colors.white54, fontSize: 11)),
+                ])),
+              ] else
+                card(const Text('Insufficient history for reliable buy/sell scoring.')),
+              const SizedBox(height: 12),
+              if (signals != null) card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('TECHNICAL FACTORS', style: TextStyle(letterSpacing: 1.5, fontSize: 12)),
+                const SizedBox(height: 10),
+                Text('Bollinger re-entry BUY / SELL score: ${signals.bollingerBuyScore.toStringAsFixed(0)} / ${signals.bollingerSellScore.toStringAsFixed(0)} /25'),
+                if (signals.bollingerReentryBuy) const Text('BOLLINGER LOWER-BAND RE-ENTRY — BUY', style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold)),
+                if (signals.bollingerReentrySell) const Text('BOLLINGER UPPER-BAND RE-ENTRY — SELL', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+                Text('Ichimoku Tenkan / Kijun: ${usd(signals.tenkan)} / ${usd(signals.kijun)}'),
+                Text('Ichimoku BUY / SELL cross score: ${signals.ichimokuBuyScore.toStringAsFixed(0)} / ${signals.ichimokuSellScore.toStringAsFixed(0)} /25'),
+                if (signals.ichimokuCrossUp && !signals.overextendedFromCloud) const Text('ICHIMOKU TENKAN CROSSED ABOVE KIJUN — BUY', style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold)),
+                if (signals.ichimokuCrossDown && !signals.overextendedFromCloud) const Text('ICHIMOKU TENKAN CROSSED BELOW KIJUN — SELL', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+                Text('Price distance from cloud: ${signals.cloudDistanceAtr.toStringAsFixed(2)} ATR'),
+                if (signals.overextendedFromCloud) const Text('PRICE EXTENDED FROM KUMO — AVOID CHASING', style: TextStyle(color: Colors.orangeAccent, fontWeight: FontWeight.bold)),
+                if (signals.cloudTwistUp) const Text('KUMO TWIST UP — SHARP-MOVE WATCH', style: TextStyle(color: Colors.greenAccent)),
+                if (signals.cloudTwistDown) const Text('KUMO TWIST DOWN — SHARP-MOVE WATCH', style: TextStyle(color: Colors.redAccent)),
+                Text('EMA 10: ${usd(emaSeries(m!.analysisPrices, 10).last)}'),
+                Text('EMA 21: ${usd(emaSeries(m!.analysisPrices, 21).last)}'),
+                Text('Stoch RSI K / D: ${signals.stochRsiK.toStringAsFixed(1)} / ${signals.stochRsiD.toStringAsFixed(1)}'),
+                Text('Stoch RSI BUY score: ${signals.stochBuyScore.toStringAsFixed(0)}/30'),
+                Text('Stoch RSI EXIT score: ${signals.stochExitScore.toStringAsFixed(0)}/30'),
+                if (signals.stochBuyCross) const Text('STOCH RSI BUY CROSS — below 20', style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold)),
+                if (signals.stochExitCross) const Text('STOCH RSI EXIT CROSS — above 80', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+                Text('EMA 10/21: ${signals.ema10 > signals.ema21 ? 'BULLISH (10 ABOVE 21)' : 'BEARISH (21 ABOVE 10)'}'),
+                Text('EMA BUY TREND SCORE: ${signals.emaBuyScore.toStringAsFixed(0)}/100'),
+                Text('EMA SELL TREND SCORE: ${signals.emaSellScore.toStringAsFixed(0)}/100'),
+                if (signals.emaCrossUp) const Text('FRESH EMA CROSS UP: BUY SIGNAL', style: TextStyle(color: Colors.greenAccent)),
+                if (signals.emaCrossDown) const Text('FRESH EMA CROSS DOWN: SELL SIGNAL', style: TextStyle(color: Colors.redAccent)),
+                if (signals.emaTrailingStop > 0) Text('EMA 3.5% trailing exit level: ${usd(signals.emaTrailingStop)}'),
+                if (signals.emaTrailingExit) const Text('EMA TRAILING EXIT TRIGGERED', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+                Text('50D SMA: ${usd(sma(m!.analysisPrices, 50))}'),
+                Text('200D SMA: ${usd(sma(m!.analysisPrices, 200))}'),
+                Text('RSI(14): ${rsi(m!.analysisPrices, 14).toStringAsFixed(1)}'),
+                Text('MACD histogram: ${macd(m!.analysisPrices).hist.toStringAsFixed(2)}'),
+                Text('Volume trend (7d/30d): ${volumeTrend(m!.analysisVolumes).toStringAsFixed(2)}x'),
+                Text('Bollinger position: ${(bollingerPosition(m!.analysisPrices, 20) * 100).toStringAsFixed(0)}%'),
+              ])),
+              if (signals != null && signals.buyFactors.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('BUY SCORE BREAKDOWN', style: TextStyle(letterSpacing: 1.5, fontSize: 12)),
+                  const SizedBox(height: 8),
+                  for (final factor in signals.buyFactors) factorScoreRow(factor),
+                ])),
+                const SizedBox(height: 12),
+                card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('SELL SCORE BREAKDOWN', style: TextStyle(letterSpacing: 1.5, fontSize: 12)),
+                  const SizedBox(height: 8),
+                  for (final factor in signals.sellFactors) factorScoreRow(factor),
                 ])),
               ],
               const SizedBox(height: 12),
-              chart(m!),
-              const SizedBox(height: 12),
-              const Text('DAILY ELLIOTT VIEW', style: TextStyle(letterSpacing: 1.4, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 8),
               chart(m!),
               const SizedBox(height: 12),
               elliottDailyPanel(),
@@ -1006,12 +1569,12 @@ class _HomeState extends State<Home> {
               const SizedBox(height: 12),
               card(const Text(
                   'SIGNAL RULES\n\n'
-                  'BUY WATCH: score 35 or below\n'
-                  'BUY CONFIRM CANDIDATE: score 25 or below\n'
-                  'SELL WATCH: score 78 or above\n'
-                  'SELL CONFIRM CANDIDATE: score 85 or above\n\n'
-                  'This standalone mode combines trend, momentum, volume and volatility '
-                  'signals purely from market data. On-chain and ETF flow factors are not included.',
+                  'BUY SETUP: independent score from 0 to 100; higher means stronger potential bottom / rebound conditions.\n'
+                  'SELL SETUP: independent score from 0 to 100; higher means stronger potential top / downside-risk conditions.\n'
+                  'CONFIRMATION: separate 0 to 100 score measuring whether price and momentum support that direction.\n'
+                  'EMA TREND STRATEGY: EMA 10 above EMA 21 gives a separate BUY trend score; EMA 21 above EMA 10 gives a separate SELL trend score. Fresh crosses are independent trend signals. A close-based 3.5% trailing exit is measured from the highest close since the latest bullish cross.\n'
+                  'ICHIMOKU: Tenkan/Kijun fresh cross scores 25 points only when price is not extended beyond 1.5 ATR from the current visible Kumo. Cloud twists are forward-cloud momentum warnings, not standalone buy/sell signals. All Ichimoku calculations include the current live candle.\n\n'
+                  'UNIFIED SIGNAL: weighted confluence from independent BUY/SELL setup, confirmation, EMA trend, Stoch RSI cross, Ichimoku cross, Bollinger re-entry, CCI reversal and RSI(4)/CCI/Stoch RSI divergence families. Correlated oscillators are grouped by strategy family to limit double-counting. Elliott source count remains contextual only until BTC Radar has its own validated multi-timeframe wave engine. A setup score is not a probability or entry instruction. Live-candle signals are provisional until daily close. On-chain and ETF flow factors are not included.',
                   style: TextStyle(height: 1.5))),
               const SizedBox(height: 12),
               card(const Text(

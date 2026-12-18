@@ -1,0 +1,47 @@
+name: BTC Radar 18-Month Backtest
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Show Python version
+        run: python3 --version
+
+      - name: Validate backtest scripts
+        run: python3 -m py_compile tools/backtest_18m.py tools/summarize_ema_backtests.py
+
+      - name: Compare baseline and EMA 10/21 strategies
+        run: |
+          python3 tools/backtest_18m.py --ema-mode none --output-dir backtest-output/none
+          python3 tools/backtest_18m.py --ema-mode ema_cross --output-dir backtest-output/ema_cross
+          python3 tools/backtest_18m.py --ema-mode trail3 --output-dir backtest-output/trail3
+          python3 tools/backtest_18m.py --ema-mode trail35 --output-dir backtest-output/trail35
+          python3 tools/backtest_18m.py --ema-mode trail4 --output-dir backtest-output/trail4
+          python3 tools/backtest_18m.py --ema-mode trail5 --output-dir backtest-output/trail5
+          python3 tools/summarize_ema_backtests.py
+          # Independent earlier 18-month regime; same EMA rules, no retuning.
+          python3 tools/backtest_18m.py --start-date 2023-12-17 --end-date 2025-06-16 --ema-mode none --output-dir backtest-output/oos_early/none
+          python3 tools/backtest_18m.py --start-date 2023-12-17 --end-date 2025-06-16 --ema-mode ema_cross --output-dir backtest-output/oos_early/ema_cross
+          python3 tools/backtest_18m.py --start-date 2023-12-17 --end-date 2025-06-16 --ema-mode trail4 --output-dir backtest-output/oos_early/trail4
+          python3 tools/backtest_18m.py --start-date 2023-12-17 --end-date 2025-06-16 --ema-mode trail3 --output-dir backtest-output/oos_early/trail3
+          python3 tools/backtest_18m.py --start-date 2023-12-17 --end-date 2025-06-16 --ema-mode trail35 --output-dir backtest-output/oos_early/trail35
+          python3 tools/backtest_18m.py --start-date 2023-12-17 --end-date 2025-06-16 --ema-mode trail5 --output-dir backtest-output/oos_early/trail5
+
+      - name: Upload backtest report and raw results
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: btc-radar-18m-backtest
+          path: backtest-output/
+          if-no-files-found: error
