@@ -200,6 +200,8 @@ class SignalScores {
   final List<SignalFactor> buyFactors, sellFactors;
   final double ema10, ema21, emaBuyScore, emaSellScore, emaTrailingStop;
   final bool emaCrossUp, emaCrossDown, emaTrailingExit;
+  final double stochRsiK, stochRsiD, stochBuyScore, stochExitScore;
+  final bool stochBuyCross, stochExitCross;
   const SignalScores({
     required this.buyScore, required this.sellScore,
     required this.buyConfirmation, required this.sellConfirmation,
@@ -208,6 +210,9 @@ class SignalScores {
     required this.emaBuyScore, required this.emaSellScore,
     required this.emaTrailingStop, required this.emaTrailingExit,
     required this.emaCrossUp, required this.emaCrossDown,
+    required this.stochRsiK, required this.stochRsiD,
+    required this.stochBuyScore, required this.stochExitScore,
+    required this.stochBuyCross, required this.stochExitCross,
   });
 }
 
@@ -225,7 +230,9 @@ SignalScores signalScores(List<double> prices, List<double> volumes, [List<doubl
       buyFactors: [], sellFactors: [],
       ema10: 0, ema21: 0, emaBuyScore: 0, emaSellScore: 0,
       emaTrailingStop: 0, emaTrailingExit: false,
-      emaCrossUp: false, emaCrossDown: false);
+      emaCrossUp: false, emaCrossDown: false,
+      stochRsiK: 50, stochRsiD: 50, stochBuyScore: 0,
+      stochExitScore: 0, stochBuyCross: false, stochExitCross: false);
   }
   final p = prices.last;
   final s20 = sma(prices, 20), s50 = sma(prices, 50), s200 = sma(prices, 200);
@@ -247,6 +254,15 @@ SignalScores signalScores(List<double> prices, List<double> volumes, [List<doubl
   final k = hasStoch ? stoch.k.last : 50.0;
   final d = hasStoch ? stoch.d.last : 50.0;
   final kUp = hasStoch && stoch.k.last > stoch.k[stoch.k.length - 2];
+  final stochPrevK = hasStoch ? stoch.k[stoch.k.length - 2] : 50.0;
+  final stochPrevD = hasStoch ? stoch.d[stoch.d.length - 2] : 50.0;
+  // Require a genuine K/D crossover while both lines remain in the extreme zone.
+  final stochBuyCross = hasStoch && stochPrevK <= stochPrevD &&
+      k > d && stochPrevK < 20 && stochPrevD < 20 && k < 20 && d < 20;
+  final stochExitCross = hasStoch && stochPrevK >= stochPrevD &&
+      k < d && stochPrevK > 80 && stochPrevD > 80 && k > 80 && d > 80;
+  final stochBuyScore = stochBuyCross ? 30.0 : 0.0;
+  final stochExitScore = stochExitCross ? 30.0 : 0.0;
   final ema10Series = emaSeries(prices, 10);
   final ema21Series = emaSeries(prices, 21);
   final ema10 = ema10Series.last, ema21 = ema21Series.last;
@@ -332,7 +348,10 @@ SignalScores signalScores(List<double> prices, List<double> volumes, [List<doubl
     ema10: ema10, ema21: ema21,
     emaBuyScore: emaBuyScore, emaSellScore: emaSellScore,
     emaTrailingStop: emaTrailingStop, emaTrailingExit: emaTrailingExit,
-    emaCrossUp: emaCrossUp, emaCrossDown: emaCrossDown);
+    emaCrossUp: emaCrossUp, emaCrossDown: emaCrossDown,
+    stochRsiK: k, stochRsiD: d, stochBuyScore: stochBuyScore,
+    stochExitScore: stochExitScore, stochBuyCross: stochBuyCross,
+    stochExitCross: stochExitCross);
 }
 
 String setupLabel(double score) {
@@ -1227,6 +1246,11 @@ class _HomeState extends State<Home> {
                 const SizedBox(height: 10),
                 Text('EMA 10: ${usd(emaSeries(m!.analysisPrices, 10).last)}'),
                 Text('EMA 21: ${usd(emaSeries(m!.analysisPrices, 21).last)}'),
+                Text('Stoch RSI K / D: ${signals.stochRsiK.toStringAsFixed(1)} / ${signals.stochRsiD.toStringAsFixed(1)}'),
+                Text('Stoch RSI BUY score: ${signals.stochBuyScore.toStringAsFixed(0)}/30'),
+                Text('Stoch RSI EXIT score: ${signals.stochExitScore.toStringAsFixed(0)}/30'),
+                if (signals.stochBuyCross) const Text('STOCH RSI BUY CROSS — below 20', style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold)),
+                if (signals.stochExitCross) const Text('STOCH RSI EXIT CROSS — above 80', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
                 Text('EMA 10/21: ${signals!.ema10 > signals.ema21 ? 'BULLISH (10 ABOVE 21)' : 'BEARISH (21 ABOVE 10)'}'),
                 Text('EMA BUY TREND SCORE: ${signals.emaBuyScore.toStringAsFixed(0)}/100'),
                 Text('EMA SELL TREND SCORE: ${signals.emaSellScore.toStringAsFixed(0)}/100'),
