@@ -8,6 +8,10 @@ on:
     branches:
       - ai-overhaul-audit
 
+concurrency:
+  group: btc-radar-strategy-lab
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
