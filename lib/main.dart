@@ -413,17 +413,17 @@ SignalScores signalScores(List<double> prices, List<double> volumes, [List<doubl
   final prevCloudA = ichi.spanA.length < 2 ? null : ichi.spanA[ichi.spanA.length - 2];
   final prevCloudB = ichi.spanB.length < 2 ? null : ichi.spanB[ichi.spanB.length - 2];
   final cloudReady = cloudA != null && cloudB != null;
-  final cloudTop = cloudReady ? math.max(cloudA!, cloudB!) : 0.0;
-  final cloudBottom = cloudReady ? math.min(cloudA!, cloudB!) : 0.0;
+  final cloudTop = cloudReady ? math.max(cloudA, cloudB) : 0.0;
+  final cloudBottom = cloudReady ? math.min(cloudA, cloudB) : 0.0;
   final cloudGap = !cloudReady ? 0.0 : p > cloudTop
       ? p - cloudTop : p < cloudBottom ? cloudBottom - p : 0.0;
   final cloudDistanceAtr = atr > 0 ? cloudGap / atr : 0.0;
   // Beyond 1.5 ATR from the nearest cloud edge is treated as extended.
   final overextendedFromCloud = cloudReady && atr > 0 && cloudDistanceAtr > 1.5;
   final cloudTwistUp = cloudReady && prevCloudA != null && prevCloudB != null &&
-      prevCloudA <= prevCloudB && cloudA! > cloudB!;
+      prevCloudA <= prevCloudB && cloudA > cloudB;
   final cloudTwistDown = cloudReady && prevCloudA != null && prevCloudB != null &&
-      prevCloudA >= prevCloudB && cloudA! < cloudB!;
+      prevCloudA >= prevCloudB && cloudA < cloudB;
   final ichimokuBuyScore = ichimokuCrossUp && !overextendedFromCloud ? 25.0 : 0.0;
   final ichimokuSellScore = ichimokuCrossDown && !overextendedFromCloud ? 25.0 : 0.0;
   final ema10Series = emaSeries(prices, 10);
@@ -1432,7 +1432,7 @@ class _HomeState extends State<Home> {
                 Text('Stoch RSI EXIT score: ${signals.stochExitScore.toStringAsFixed(0)}/30'),
                 if (signals.stochBuyCross) const Text('STOCH RSI BUY CROSS — below 20', style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold)),
                 if (signals.stochExitCross) const Text('STOCH RSI EXIT CROSS — above 80', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
-                Text('EMA 10/21: ${signals!.ema10 > signals.ema21 ? 'BULLISH (10 ABOVE 21)' : 'BEARISH (21 ABOVE 10)'}'),
+                Text('EMA 10/21: ${signals.ema10 > signals.ema21 ? 'BULLISH (10 ABOVE 21)' : 'BEARISH (21 ABOVE 10)'}'),
                 Text('EMA BUY TREND SCORE: ${signals.emaBuyScore.toStringAsFixed(0)}/100'),
                 Text('EMA SELL TREND SCORE: ${signals.emaSellScore.toStringAsFixed(0)}/100'),
                 if (signals.emaCrossUp) const Text('FRESH EMA CROSS UP: BUY SIGNAL', style: TextStyle(color: Colors.greenAccent)),
