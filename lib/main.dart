@@ -250,7 +250,7 @@ SignalScores signalScores(List<double> prices, List<double> volumes, [List<doubl
   final rsiUp = rsis.length > 1 && (rsis.last ?? 50) > (rsis[rsis.length - 2] ?? 50);
   final rsiDown = rsis.length > 1 && (rsis.last ?? 50) < (rsis[rsis.length - 2] ?? 50);
   final stoch = stochasticRsi(prices);
-  final hasStoch = stoch.k.length >= 2 && stoch.d.isNotEmpty;
+  final hasStoch = stoch.k.length >= 2 && stoch.d.length >= 2;
   final k = hasStoch ? stoch.k.last : 50.0;
   final d = hasStoch ? stoch.d.last : 50.0;
   final kUp = hasStoch && stoch.k.last > stoch.k[stoch.k.length - 2];
