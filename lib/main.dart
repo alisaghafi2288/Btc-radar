@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'adaptive_trend_engine.dart';
 
 void main() => runApp(const App());
 
@@ -896,6 +897,61 @@ class _HomeState extends State<Home> {
     ]));
   }
 
+  Widget strategyResearchPanel() {
+    final market = m!;
+    // Keep the live, unfinished candle on the main chart, but exclude it from
+    // historical signal evaluation. Backtest orders execute on the next open.
+    final count = math.max(0, market.prices.length - 1);
+    final bars = <DailyBar>[
+      for (int i = 0; i < count; i++)
+        DailyBar(
+          time: DateTime.utc(2020).add(Duration(days: i)),
+          open: market.opens[i], high: market.highs[i], low: market.lows[i],
+          close: market.prices[i], volume: market.volumes[i],
+        ),
+    ];
+    final stats = compareStrategies(bars, feeBps: 10, slippageBps: 5);
+    const names = <StrategyModel, String>{
+      StrategyModel.buyHold: 'A • Buy & Hold',
+      StrategyModel.emaTrend: 'B • EMA 50 / 200',
+      StrategyModel.twelveWeekMomentum: 'C • 12-week momentum',
+      StrategyModel.breakout55Exit20: 'D • 55d breakout / 20d exit',
+      StrategyModel.trendAtrRisk: 'E • Trend + ATR risk',
+      StrategyModel.adaptiveTrend: 'F • Adaptive trend + Stoch RSI',
+    };
+    return card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('BTC STRATEGY LAB — SIX BASELINES',
+          style: TextStyle(letterSpacing: 1.2, fontSize: 12, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 6),
+      Text('Closed daily candles only • $count bars • 0.10% fee + 0.05% slippage per side',
+          style: const TextStyle(color: Colors.white54, fontSize: 10)),
+      const SizedBox(height: 10),
+      if (stats.isEmpty)
+        const Text('At least 250 closed daily candles are required.')
+      else ...[
+        for (final item in stats) ...[
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(flex: 5, child: Text(names[item.model]!,
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600))),
+            Expanded(flex: 2, child: Text('${item.totalReturn >= 0 ? '+' : ''}${item.totalReturn.toStringAsFixed(1)}%',
+                textAlign: TextAlign.end,
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold,
+                  color: item.totalReturn >= 0 ? Colors.greenAccent : Colors.redAccent))),
+            Expanded(flex: 2, child: Text('${item.maxDrawdown.toStringAsFixed(1)}%',
+                textAlign: TextAlign.end, style: const TextStyle(fontSize: 11, color: Colors.orangeAccent))),
+          ]),
+          Padding(padding: const EdgeInsets.only(top: 3, bottom: 7),
+            child: Text('Trades: ${item.trades}  •  Win: ${item.winRate.toStringAsFixed(0)}%  •  PF: ${item.profitFactor.isInfinite ? '∞' : item.profitFactor.toStringAsFixed(2)}  •  Exposure: ${item.exposure.toStringAsFixed(0)}%',
+              style: const TextStyle(color: Colors.white54, fontSize: 9))),
+          const Divider(height: 1, color: Colors.white12),
+        ],
+      ],
+      const SizedBox(height: 8),
+      const Text('Return is compounded and includes modeled fees/slippage. Stop fills use a conservative intrabar assumption. This is an exploratory ~2-year sample, not a validated multi-cycle test; no parameter optimization is performed.',
+        style: TextStyle(color: Colors.white54, fontSize: 10, height: 1.4)),
+    ]));
+  }
+
   Widget factorRow(String label, double value) {
     final positive = value >= 0;
     final color = positive ? Colors.redAccent : Colors.greenAccent;
@@ -997,6 +1053,8 @@ class _HomeState extends State<Home> {
               elliottDailyPanel(),
               const SizedBox(height: 12),
               divergencePanel(),
+              const SizedBox(height: 12),
+              strategyResearchPanel(),
               const SizedBox(height: 12),
               rsiPanel(),
               const SizedBox(height: 12),
