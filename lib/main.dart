@@ -263,6 +263,8 @@ class SignalScores {
   final double tenkan, kijun, ichimokuBuyScore, ichimokuSellScore;
   final double cloudDistanceAtr;
   final bool ichimokuCrossUp, ichimokuCrossDown, cloudTwistUp, cloudTwistDown, overextendedFromCloud;
+  final double bollingerBuyScore, bollingerSellScore;
+  final bool bollingerReentryBuy, bollingerReentrySell;
   const SignalScores({
     required this.buyScore, required this.sellScore,
     required this.buyConfirmation, required this.sellConfirmation,
@@ -279,6 +281,8 @@ class SignalScores {
     required this.cloudDistanceAtr, required this.ichimokuCrossUp,
     required this.ichimokuCrossDown, required this.cloudTwistUp,
     required this.cloudTwistDown, required this.overextendedFromCloud,
+    required this.bollingerBuyScore, required this.bollingerSellScore,
+    required this.bollingerReentryBuy, required this.bollingerReentrySell,
   });
 }
 
@@ -301,7 +305,9 @@ SignalScores signalScores(List<double> prices, List<double> volumes, [List<doubl
       stochExitScore: 0, stochBuyCross: false, stochExitCross: false,
       tenkan: 0, kijun: 0, ichimokuBuyScore: 0, ichimokuSellScore: 0,
       cloudDistanceAtr: 0, ichimokuCrossUp: false, ichimokuCrossDown: false,
-      cloudTwistUp: false, cloudTwistDown: false, overextendedFromCloud: false);
+      cloudTwistUp: false, cloudTwistDown: false, overextendedFromCloud: false,
+      bollingerBuyScore: 0, bollingerSellScore: 0,
+      bollingerReentryBuy: false, bollingerReentrySell: false);
   }
   final p = prices.last;
   final s20 = sma(prices, 20), s50 = sma(prices, 50), s200 = sma(prices, 200);
