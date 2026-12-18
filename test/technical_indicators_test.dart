@@ -24,6 +24,26 @@ void main() {
       expect(values, isNotEmpty);
       expect(values.every((v) => v == 0), isTrue);
     });
+    test('Ichimoku uses 9/26/52 ranges and shifts cloud 26 candles forward', () {
+      final highs = List<double>.generate(100, (i) => 100 + i.toDouble());
+      final lows = List<double>.generate(100, (i) => 90 + i.toDouble());
+      final result = ichimokuSeries(highs, lows);
+      expect(result.tenkan[7], isNull);
+      expect(result.tenkan[8], closeTo(99, 1e-9));
+      expect(result.kijun[25], closeTo(102.5, 1e-9));
+      expect(result.spanA[25], isNull);
+      expect(result.spanA[26], isNotNull);
+      expect(result.spanB[77], isNotNull);
+      expect(result.spanB[76], isNull);
+    });
+    test('ATR returns a positive volatility scale for rising candles', () {
+      final closes = List<double>.generate(80, (i) => 100 + i.toDouble());
+      final highs = closes.map((v) => v + 2).toList();
+      final lows = closes.map((v) => v - 2).toList();
+      final values = atrSeries(highs, lows, closes);
+      expect(values, isNotEmpty);
+      expect(values.last, greaterThan(0));
+    });
     test('Stoch RSI values remain inside the 0–100 range', () {
       final prices = List<double>.generate(180,
         (i) => 50000 + i * 12 + 700 * (i % 9) / 9);
