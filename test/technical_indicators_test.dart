@@ -71,7 +71,7 @@ void main() {
       final result = unifiedSignal(scores, [
         DivergenceSignal('RSI (4)', 'RD+', 'Regular bullish divergence', 350, 370, false),
         DivergenceSignal('CCI (20)', 'HD+', 'Hidden bullish divergence', 351, 371, false),
-      ], List<double?>.filled(400, -120));
+      ], [...List<double?>.filled(399, -130), -120], prices);
       expect(result.buyScore, inInclusiveRange(0, 100));
       expect(result.sellScore, inInclusiveRange(0, 100));
       expect(result.action, isNotEmpty);
@@ -80,8 +80,8 @@ void main() {
     test('missing CCI and divergences add no fabricated contribution', () {
       final prices = List<double>.generate(400, (i) => 50000 + i * 2.0);
       final scores = signalScores(prices, List<double>.filled(400, 1000));
-      final baseline = unifiedSignal(scores, [], List<double?>.filled(400, 0));
-      final noCci = unifiedSignal(scores, [], []);
+      final baseline = unifiedSignal(scores, [], List<double?>.filled(400, 0), prices);
+      final noCci = unifiedSignal(scores, [], [], prices);
       expect(baseline.buyScore, closeTo(noCci.buyScore, 1e-9));
       expect(baseline.sellScore, closeTo(noCci.sellScore, 1e-9));
     });
